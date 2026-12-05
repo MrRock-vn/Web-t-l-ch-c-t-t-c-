@@ -22,11 +22,11 @@ services:
       - key: MONGO_URI
         sync: false
       - key: VNP_TMN_CODE
-        value: 5652YMTY
+        value: RR9FYBI7
       - key: VNP_HASH_SECRET
         sync: false
       - key: VNP_URL
-        value: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
+        value: https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html
       - key: VNP_RETURN_URL
         value: https://sonrise.id.vn/api/payments/vnpay/return
       - key: VNP_SIMULATE

@@ -133,7 +133,7 @@ export const createVnpayUrl = asyncHandler(async (req, res) => {
   };
 
   const { signData, secureHash } = buildVnpaySignedQuery(vnpParams, secret);
-  const baseUrl = env.VNP_URL || "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
+  const baseUrl = env.VNP_URL || "https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html";
   const paymentUrl = `${baseUrl}?${signData}&vnp_SecureHash=${secureHash}`;
 
   const payId = `PAY-${Math.floor(1000 + Math.random() * 9000)}-${Date.now().toString(36).slice(-3).toUpperCase()}`;

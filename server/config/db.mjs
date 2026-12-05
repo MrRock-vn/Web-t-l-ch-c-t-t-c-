@@ -21,7 +21,7 @@ function maskMongoUri(uri = "") {
  * 2. Nếu thất bại và MEMORY_DB_FALLBACK=true (hoặc USE_MEMORY_DB=1 trong test) -> dùng mongodb-memory-server.
  * 3. Tự động seed dữ liệu mẫu nếu collection users đang trống.
  */
-export async function connectDB({ autoSeed = env.AUTO_SEED } = {}) {
+export async function connectDB({ autoSeed } = {}) {
   if (mongoose.connection.readyState === 1) {
     return mongoose.connection;
   }
@@ -69,7 +69,9 @@ export async function connectDB({ autoSeed = env.AUTO_SEED } = {}) {
   await mongoose.connection.syncIndexes();
 
   const shouldSeed =
-    autoSeed || (connectionMode === "memory" && process.env.AUTO_SEED !== "false");
+    autoSeed !== undefined
+      ? autoSeed
+      : env.AUTO_SEED || (connectionMode === "memory" && process.env.AUTO_SEED !== "false");
 
   if (shouldSeed) {
     const userCount = await User.countDocuments();
