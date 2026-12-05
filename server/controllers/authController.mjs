@@ -42,8 +42,8 @@ export const register = asyncHandler(async (req, res) => {
   const existing = await User.findOne({ email: normalizedEmail });
   if (existing) throw conflict("Email đã được sử dụng.");
 
-  // Hash password
-  const passwordHash = bcrypt.hashSync(password, env.BCRYPT_ROUNDS);
+  // Hash password bất đồng bộ để không chặn Event Loop
+  const passwordHash = await bcrypt.hash(password, env.BCRYPT_ROUNDS);
 
   // Cấp ID nguyên tử bằng Counter (tránh trùng khi nhiều request đồng thời)
   const lastUser = await User.findOne().sort("-id");
@@ -111,7 +111,7 @@ export const login = asyncHandler(async (req, res) => {
     throw forbidden("Tài khoản đã bị khóa.");
   }
 
-  const isMatch = bcrypt.compareSync(password, user.passwordHash);
+  const isMatch = await bcrypt.compare(password, user.passwordHash);
   if (!isMatch) throw unauthorized("Email hoặc mật khẩu không đúng.");
 
   const token = signToken(user.id);
@@ -175,12 +175,12 @@ export const changePassword = asyncHandler(async (req, res) => {
   const user = await User.findOne({ id: req.user.id }).select("+passwordHash");
   if (!user) throw unauthorized("Người dùng không tồn tại.");
 
-  const isMatch = bcrypt.compareSync(currentPassword, user.passwordHash);
+  const isMatch = await bcrypt.compare(currentPassword, user.passwordHash);
   if (!isMatch) {
     throw badRequest("Mật khẩu hiện tại không chính xác.");
   }
 
-  user.passwordHash = bcrypt.hashSync(newPassword, env.BCRYPT_ROUNDS);
+  user.passwordHash = await bcrypt.hash(newPassword, env.BCRYPT_ROUNDS);
   await user.save();
 
   res.json({ message: "Đổi mật khẩu thành công." });
@@ -192,7 +192,7 @@ export const changePassword = asyncHandler(async (req, res) => {
  */
 export const logout = asyncHandler(async (req, res) => {
   if (req.auth?.jti) {
-    revokeToken(req.auth.jti, req.auth.exp);
+    await revokeToken(req.auth.jti, req.auth.exp);
   }
   res.json({ message: "Đã đăng xuất và thu hồi phiên làm việc thành công." });
 });

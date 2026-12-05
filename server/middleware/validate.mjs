@@ -41,7 +41,15 @@ export function validate(schema) {
 
         if (rule.type === "string") {
           if (typeof value !== "string") return next(badRequest(`${label} phải là chuỗi ký tự.`));
-          const s = value.trim();
+          const isPw = field.toLowerCase().includes("password");
+          const s = isPw ? value : value.trim();
+          if (rule.required && !isPw && s.length === 0) {
+            return next(badRequest(`Vui lòng nhập ${label}.`));
+          }
+          if (!isPw) {
+            value = s;
+            if (source !== "query") data[field] = s;
+          }
           if (rule.minLength && s.length < rule.minLength) {
             return next(badRequest(`${label} phải có ít nhất ${rule.minLength} ký tự.`));
           }

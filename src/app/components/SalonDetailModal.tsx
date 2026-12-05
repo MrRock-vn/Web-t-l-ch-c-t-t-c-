@@ -14,9 +14,8 @@ export function SalonDetailModal() {
 
   if (!detailSalon) return null;
 
-  const salonServices = services.filter((s) => s.active);
+  const salonServices = services.filter((s) => s.active && s.salonId === detailSalon.id);
   const salonBarbers = barbers.filter((b) => b.salonId === detailSalon.id && b.active);
-  const displayBarbers = salonBarbers.length > 0 ? salonBarbers : barbers.slice(0, 2);
   const salonReviews = reviews.filter((r) => !r.hidden && r.salonId === detailSalon.id);
 
   const handleBookSalon = () => {
@@ -183,35 +182,41 @@ export function SalonDetailModal() {
             Bảng giá dịch vụ tại {detailSalon.name}
           </h4>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 24 }}>
-            {salonServices.map((svc) => (
-              <div
-                key={svc.id}
-                style={{
-                  padding: "12px 14px",
-                  borderRadius: 10,
-                  backgroundColor: "#F6F1E7",
-                  border: "1px solid rgba(31,26,23,0.08)",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: "#14110F" }}>{svc.name}</div>
-                  <div style={{ fontSize: 12, color: "#8A8178" }}>{svc.duration} phút</div>
-                </div>
+            {salonServices.length === 0 ? (
+              <div style={{ fontSize: 13, color: "#8A8178", gridColumn: "1 / -1" }}>
+                Cơ sở này hiện chưa cập nhật bảng giá dịch vụ.
+              </div>
+            ) : (
+              salonServices.map((svc) => (
                 <div
+                  key={svc.id}
                   style={{
-                    fontFamily: "'Playfair Display', serif",
-                    fontSize: 16,
-                    fontWeight: 700,
-                    color: "#C8923B",
+                    padding: "12px 14px",
+                    borderRadius: 10,
+                    backgroundColor: "#F6F1E7",
+                    border: "1px solid rgba(31,26,23,0.08)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
                   }}
                 >
-                  {svc.price.toLocaleString("vi-VN")}₫
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: "#14110F" }}>{svc.name}</div>
+                    <div style={{ fontSize: 12, color: "#8A8178" }}>{svc.duration} phút</div>
+                  </div>
+                  <div
+                    style={{
+                      fontFamily: "'Playfair Display', serif",
+                      fontSize: 16,
+                      fontWeight: 700,
+                      color: "#C8923B",
+                    }}
+                  >
+                    {svc.price.toLocaleString("vi-VN")}₫
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
 
           {/* Salon Barbers */}
@@ -227,42 +232,48 @@ export function SalonDetailModal() {
             Đội ngũ Barber thuộc {detailSalon.name}
           </h4>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 12, marginBottom: 24 }}>
-            {displayBarbers.map((b) => (
-              <div
-                key={b.id}
-                style={{
-                  padding: "12px 14px",
-                  borderRadius: 12,
-                  border: "1px solid rgba(31,26,23,0.1)",
-                  backgroundColor: "#fff",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 12,
-                }}
-              >
+            {salonBarbers.length === 0 ? (
+              <div style={{ fontSize: 13, color: "#8A8178", gridColumn: "1 / -1" }}>
+                Cơ sở này hiện chưa cập nhật danh sách nhân viên.
+              </div>
+            ) : (
+              salonBarbers.map((b) => (
                 <div
+                  key={b.id}
                   style={{
-                    width: 42,
-                    height: 42,
-                    borderRadius: "50%",
-                    backgroundColor: "rgba(200,146,59,0.15)",
+                    padding: "12px 14px",
+                    borderRadius: 12,
+                    border: "1px solid rgba(31,26,23,0.1)",
+                    backgroundColor: "#fff",
                     display: "flex",
                     alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
+                    gap: 12,
                   }}
                 >
-                  <User size={18} color="#C8923B" />
-                </div>
-                <div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: "#14110F" }}>{b.name}</div>
-                  <div style={{ fontSize: 11, color: "#8A8178" }}>
-                    Ca: {b.workStart} - {b.workEnd}
+                  <div
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: "50%",
+                      backgroundColor: "rgba(200,146,59,0.15)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <User size={18} color="#C8923B" />
                   </div>
-                  <div style={{ fontSize: 11, color: "#C8923B", fontWeight: 600 }}>★ {b.rating}</div>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: "#14110F" }}>{b.name}</div>
+                    <div style={{ fontSize: 11, color: "#8A8178" }}>
+                      Ca: {b.workStart} - {b.workEnd}
+                    </div>
+                    <div style={{ fontSize: 11, color: "#C8923B", fontWeight: 600 }}>★ {b.rating}</div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
 
           {/* Reviews of this salon */}

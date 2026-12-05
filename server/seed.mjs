@@ -19,6 +19,9 @@ import {
   Review,
   Voucher,
   Notification,
+  Counter,
+  SlotLock,
+  RevokedToken,
 } from "./models/index.mjs";
 
 /* ------------------------------------------------------------------ */
@@ -366,10 +369,10 @@ const bookings = [
     id: "BS-10112", customerId: 4,
     customerName: "Hoàng Minh Tuấn", customerPhone: "0987654321",
     salonId: 2, salonName: "GentsCut Studio",
-    serviceIds: ["nhuom-toc"], serviceNames: "Nhuộm tóc",
+    serviceIds: ["svc-2-2"], serviceNames: "Nhuộm màu thời trang",
     barberId: "duc-anh", barberName: "Trần Đức Anh",
     date: "2026-10-12", time: "10:30",
-    totalDuration: 120, totalPrice: 280000,
+    totalDuration: 120, totalPrice: 300000,
     paymentMethod: "counter", paymentStatus: "paid",
     status: "completed",
     note: "Nhuộm nâu khói trầm",
@@ -392,6 +395,12 @@ const payments = [
     vnpTxnRef: "VNP202610181500", vnpSignature: "1B51BCF6D8AACDA16127079A",
     status: "paid", paidAt: new Date("2026-10-18T10:16:00.000Z"),
   },
+  {
+    id: "PAY-8810", bookingId: "BS-10112", customerId: 4,
+    amount: 300000, method: "counter",
+    vnpTxnRef: "", vnpSignature: "",
+    status: "paid", paidAt: new Date("2026-10-12T12:30:00.000Z"),
+  },
 ];
 
 // ── Reviews ────────────────────────────────────────────────────────
@@ -402,7 +411,7 @@ const reviews = [
     date: "12 tháng 10, 2026", createdAt: new Date("2026-10-12T14:00:00.000Z"),
     rating: 5,
     text: "Thợ cắt rất lành nghề, lắng nghe yêu cầu kỹ càng và cho kết quả vượt kỳ vọng. Không gian sạch sẽ, mùi hương dễ chịu. Chắc chắn sẽ quay lại!",
-    service: "Cắt tóc + Cạo râu", barber: "Minh Khôi", avatar: "HT",
+    service: "Cắt tóc + Cạo râu", barberId: "khoi", barber: "Minh Khôi", avatar: "HT",
     salonId: 1, salon: "Barber 36 - Hoàn Kiếm",
     ownerReply: "Cảm ơn anh Minh Tuấn đã tin tưởng Barber 36! Hẹn gặp lại anh lần tới nhé.",
     reported: false, reportReason: "", hidden: false,
@@ -413,7 +422,7 @@ const reviews = [
     date: "5 tháng 10, 2026", createdAt: new Date("2026-10-05T16:00:00.000Z"),
     rating: 5,
     text: "Đặt lịch qua web cực kỳ tiện lợi, không phải chờ. Đến đúng giờ là vào ghế ngay. Dịch vụ nhuộm tóc chuyên nghiệp, màu lên đẹp và đều.",
-    service: "Nhuộm tóc", barber: "Đức Anh", avatar: "NL",
+    service: "Nhuộm tóc", barberId: "duc-anh", barber: "Đức Anh", avatar: "NL",
     salonId: 2, salon: "GentsCut - Đống Đa",
     ownerReply: "GentsCut Studio rất vui vì chị hài lòng với màu tóc mới ạ!",
     reported: false, reportReason: "", hidden: false,
@@ -424,7 +433,7 @@ const reviews = [
     date: "28 tháng 9, 2026", createdAt: new Date("2026-09-28T11:30:00.000Z"),
     rating: 5,
     text: "Combo VIP xứng đáng từng đồng. Cắt tóc, cạo râu, gội dưỡng, massage đầu — tất cả đều xuất sắc. Cảm giác như được chăm sóc tại spa 5 sao.",
-    service: "Combo VIP", barber: "Văn Hùng", avatar: "TP",
+    service: "Combo VIP", barberId: "hung", barber: "Văn Hùng", avatar: "TP",
     salonId: 3, salon: "The Gentlemen - Cầu Giấy",
     ownerReply: "", reported: false, reportReason: "", hidden: false,
   },
@@ -434,7 +443,7 @@ const reviews = [
     date: "20 tháng 9, 2026", createdAt: new Date("2026-09-20T17:00:00.000Z"),
     rating: 4,
     text: "Thợ Thanh Bình rất giỏi kỹ thuật fade. Kiểu tóc đúng như ảnh tham khảo tôi gửi. Giá cả hợp lý so với chất lượng nhận được.",
-    service: "Cắt tóc", barber: "Thanh Bình", avatar: "LT",
+    service: "Cắt tóc", barberId: "binh", barber: "Thanh Bình", avatar: "LT",
     salonId: 4, salon: "UrbanBarber - Hai Bà Trưng",
     ownerReply: "", reported: false, reportReason: "", hidden: false,
   },
@@ -444,7 +453,7 @@ const reviews = [
     date: "15 tháng 9, 2026", createdAt: new Date("2026-09-15T15:20:00.000Z"),
     rating: 5,
     text: "Không gian cực kỳ sang chảnh nhưng giá không đắt. Đặt lịch online nhanh, thợ nhiệt tình tư vấn kiểu phù hợp với khuôn mặt. Rất hài lòng!",
-    service: "Cắt tóc + Uốn tóc", barber: "Minh Khôi", avatar: "PH",
+    service: "Cắt tóc + Uốn tóc", barberId: "khoi", barber: "Minh Khôi", avatar: "PH",
     salonId: 1, salon: "Barber 36 - Hoàn Kiếm",
     ownerReply: "", reported: false, reportReason: "", hidden: false,
   },
@@ -533,6 +542,9 @@ export async function seedDatabase() {
     Review.deleteMany({}),
     Voucher.deleteMany({}),
     Notification.deleteMany({}),
+    Counter.deleteMany({}),
+    SlotLock.deleteMany({}),
+    RevokedToken.deleteMany({}),
   ]);
 
   // Insert theo thứ tự (users trước vì có references)
@@ -581,7 +593,7 @@ if (isMain) {
   const { connectDB, disconnectDB } = await import("./config/db.mjs");
 
   try {
-    await connectDB();
+    await connectDB({ autoSeed: false });
     await seedDatabase();
   } catch (err) {
     console.error("[seed] Lỗi:", err);

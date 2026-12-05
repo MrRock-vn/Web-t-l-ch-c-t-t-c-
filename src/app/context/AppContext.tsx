@@ -95,6 +95,8 @@ export interface BookingDoc {
   time: string;
   totalDuration: number;
   totalPrice: number;
+  voucherCode?: string;
+  discountAmount?: number;
   paymentMethod: "counter" | "vnpay";
   paymentStatus: PaymentStatus;
   status: BookingStatus;
@@ -128,6 +130,7 @@ export interface ReviewDoc {
   text: string;
   photoUrl?: string;
   service: string;
+  barberId?: string;
   barber: string;
   avatar: string;
   salonId: number;
@@ -245,11 +248,13 @@ interface AppContextType {
     note: string;
     paymentMethod: "counter" | "vnpay";
     voucherCode?: string;
-  }) => Promise<{ ok: boolean; error?: string; booking?: BookingDoc }>;
+  }) => Promise<{ ok: boolean; error?: string; booking?: BookingDoc; redirecting?: boolean }>;
   cancelBooking: (bookingId: string) => Promise<{ ok: boolean; message: string }>;
   rescheduleBooking: (bookingId: string, newDate: string, newTime: string) => Promise<{ ok: boolean; error?: string }>;
   updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
-  payWithVnpaySandbox: (bookingId: string) => Promise<{ ok: boolean; txnRef: string; signature: string; error?: string }>;
+  payWithVnpaySandbox: (
+    bookingId: string
+  ) => Promise<{ ok: boolean; txnRef: string; signature: string; redirecting?: boolean; error?: string }>;
   requestRefund: (bookingId: string) => Promise<{ ok: boolean; message: string }>;
 
   // Review Actions
@@ -260,26 +265,49 @@ interface AppContextType {
     photoUrl?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   editReview: (reviewId: string, rating: number, text: string) => Promise<{ ok: boolean; error?: string }>;
-  reportReview: (reviewId: string, reason: string) => Promise<void>;
-  replyToReview: (reviewId: string, replyText: string) => Promise<void>;
+  reportReview: (reviewId: string, reason: string) => Promise<{ ok: boolean; error?: string }>;
+  replyToReview: (reviewId: string, replyText: string) => Promise<{ ok: boolean; error?: string }>;
 
   // Owner Actions
-  updateSalonInfo: (salonId: number, updates: Partial<SalonDoc>) => Promise<void>;
-  saveService: (service: Partial<ServiceDoc> & { name: string; price: number; duration: number; salonId: number }) => Promise<void>;
+  updateSalonInfo: (salonId: number, updates: Partial<SalonDoc>) => Promise<{ ok: boolean; error?: string }>;
+  saveService: (
+    service: Partial<ServiceDoc> & { name: string; price: number; duration: number; salonId: number }
+  ) => Promise<{ ok: boolean; error?: string }>;
   deleteService: (serviceId: string) => Promise<{ ok: boolean; error?: string }>;
-  saveBarber: (barber: Partial<BarberDoc> & { name: string; salonId: number }) => Promise<void>;
+  saveBarber: (barber: Partial<BarberDoc> & { name: string; salonId: number }) => Promise<{ ok: boolean; error?: string }>;
   deleteBarber: (barberId: string) => Promise<{ ok: boolean; error?: string }>;
+
+  // Voucher Actions
+  createVoucher: (payload: {
+    code: string;
+    title?: string;
+    discountType: "percent" | "fixed";
+    discountValue: number;
+    maxDiscount?: number;
+    minOrder?: number;
+    maxUses?: number;
+    expiresAt: string;
+    salonId?: number | null;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  deleteVoucher: (code: string) => Promise<{ ok: boolean; error?: string }>;
 
   // Admin Actions
   toggleUserLock: (targetUserId: number) => Promise<{ ok: boolean; error?: string }>;
-  toggleSalonStatus: (salonId: number, field: "verified" | "status") => Promise<void>;
-  addCategory: (name: string, description: string) => Promise<void>;
+  toggleSalonStatus: (salonId: number, field: "verified" | "status") => Promise<{ ok: boolean; error?: string }>;
+  addCategory: (name: string, description: string) => Promise<{ ok: boolean; error?: string }>;
+  updateCategory: (id: string, name: string, description: string) => Promise<{ ok: boolean; error?: string }>;
   deleteCategory: (categoryId: string) => Promise<{ ok: boolean; error?: string }>;
-  moderateReview: (reviewId: string, action: "keep" | "hide" | "delete") => Promise<void>;
-  processRefundAdmin: (bookingId: string, approve: boolean) => Promise<void>;
+  moderateReview: (reviewId: string, action: "keep" | "hide" | "delete") => Promise<{ ok: boolean; error?: string }>;
+  processRefundAdmin: (bookingId: string, approve: boolean) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const AppContext = createContext<AppContextType | null>(null);
+
+function viewFromPathname(pathname: string): "landing" | "owner" | "admin" {
+  if (pathname.startsWith("/admin")) return "admin";
+  if (pathname.startsWith("/owner")) return "owner";
+  return "landing";
+}
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<UserDoc | null>(null);
@@ -307,9 +335,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalInitialTab, setAuthModalInitialTab] = useState<"login" | "register" | "profile">("login");
   const [myBookingsOpen, setMyBookingsOpen] = useState(false);
-  const [detailSalon, setDetailSalon] = useState<SalonDoc | null>(null);
-  const [activeView, setActiveView] = useState<"landing" | "owner" | "admin">("landing");
+  const [detailSalon, setDetailSalonState] = useState<SalonDoc | null>(null);
+  const [activeView, setActiveViewState] = useState<"landing" | "owner" | "admin">(() =>
+    typeof window !== "undefined" ? viewFromPathname(window.location.pathname) : "landing"
+  );
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const setActiveView = useCallback((v: "landing" | "owner" | "admin") => {
+    setActiveViewState(v);
+    if (typeof window !== "undefined") {
+      const targetPath = v === "admin" ? "/admin" : v === "owner" ? "/owner" : "/";
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({}, "", targetPath);
+      }
+    }
+  }, []);
+
+  const setDetailSalon = useCallback((salon: SalonDoc | null) => {
+    setDetailSalonState(salon);
+    if (typeof window !== "undefined") {
+      if (salon) {
+        const targetPath = `/salons/${salon.id}`;
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState({}, "", targetPath);
+        }
+      } else if (window.location.pathname.startsWith("/salons/")) {
+        window.history.pushState({}, "", "/");
+      }
+    }
+  }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -395,37 +449,103 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUnreadNotificationCount(notiRes.unreadCount || 0);
 
       if (user.role === "admin") {
-        const [usersRes, salonsRes, reviewsRes] = await Promise.all([
+        const [usersRes, salonsRes, reviewsRes, vouchersRes] = await Promise.all([
           api.getUsers(),
           api.getSalons(),
           api.getReviews(),
+          api.getVouchers(true).catch(() => ({ vouchers: [] })),
         ]);
         setUsers(usersRes.users || []);
         setSalons(salonsRes.salons || []);
         setReviews(reviewsRes.reviews || []);
+        setVouchers(vouchersRes.vouchers || []);
+      } else if (user.role === "owner") {
+        const [salonsRes, servicesRes, barbersRes, vouchersRes] = await Promise.all([
+          api.getSalons(),
+          api.getServices(),
+          api.getBarbers(),
+          api.getVouchers(true).catch(() => ({ vouchers: [] })),
+        ]);
+        setSalons(salonsRes.salons || []);
+        setServices(servicesRes.services || []);
+        setBarbers(barbersRes.barbers || []);
+        setVouchers(vouchersRes.vouchers || []);
       }
     } catch {
       // Token expired or unauthorized
     }
   }, []);
 
-  // Initial load: public catalog + restore session via JWT
+  // Đồng bộ nút Back/Forward của trình duyệt và đường dẫn /salons/:id
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const p = window.location.pathname;
+      const nextView = viewFromPathname(p);
+      setActiveViewState(nextView);
+      const m = p.match(/^\/salons\/(\d+)/);
+      if (m) {
+        const found = salons.find((s) => s.id === Number(m[1])) || null;
+        setDetailSalonState(found);
+      } else {
+        setDetailSalonState(null);
+      }
+    };
+    window.addEventListener("popstate", syncFromUrl);
+    if (salons.length > 0 && window.location.pathname.startsWith("/salons/")) {
+      syncFromUrl();
+    }
+    return () => window.removeEventListener("popstate", syncFromUrl);
+  }, [salons]);
+
+  // Initial load: public catalog + xử lý VNPay redirect callback + restore session via JWT
   useEffect(() => {
     loadPublicData();
+
+    if (typeof window !== "undefined" && window.location.search) {
+      const qs = new URLSearchParams(window.location.search);
+      const paymentResult = qs.get("payment");
+      const cbBookingId = qs.get("bookingId");
+      if (paymentResult) {
+        if (paymentResult === "success" || paymentResult === "paid") {
+          showToast(
+            "success",
+            `Thanh toán VNPay thành công${cbBookingId ? ` cho lịch ${cbBookingId}` : ""}!`
+          );
+          setMyBookingsOpen(true);
+        } else if (paymentResult === "failed") {
+          showToast("error", "Giao dịch thanh toán VNPay không thành công hoặc đã bị hủy.");
+        } else {
+          showToast("error", `Không thể xác thực kết quả thanh toán VNPay (${paymentResult}).`);
+        }
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    }
+
     const token = getAuthToken();
     if (token) {
       api
         .me()
         .then(({ user }) => {
           setCurrentUser(user);
+          const wanted = viewFromPathname(window.location.pathname);
+          if (wanted === "admin" && user.role !== "admin") {
+            setActiveView("landing");
+          } else if (wanted === "owner" && user.role !== "owner" && user.role !== "admin") {
+            setActiveView("landing");
+          }
           loadPrivateData(user);
         })
         .catch(() => {
           setAuthToken(null);
           setCurrentUser(null);
+          if (viewFromPathname(window.location.pathname) !== "landing") {
+            setActiveView("landing");
+          }
         });
+    } else if (typeof window !== "undefined" && viewFromPathname(window.location.pathname) !== "landing") {
+      setActiveView("landing");
     }
-  }, [loadPublicData, loadPrivateData]);
+  }, [loadPublicData, loadPrivateData, setActiveView, showToast]);
 
   const openAuthModal = (tab: "login" | "register" | "profile" = "login") => {
     setAuthModalInitialTab(tab);
@@ -508,7 +628,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       let finalBooking = booking;
 
       // Nếu khách chọn thanh toán VNPay: ở chế độ demo (VNP_SIMULATE=true) gọi callback mô phỏng;
-      // ở môi trường thật (production) chuyển hướng sang cổng VNPay chính thức
+      // ở môi trường thật (production) chuyển hướng cùng tab sang cổng VNPay chính thức
       if (payload.paymentMethod === "vnpay") {
         const payInit = await api.createVnpayPayment(booking.id);
         if (payInit.simulateReturnUrl) {
@@ -516,7 +636,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (verified.booking) finalBooking = verified.booking;
           if (verified.payment) setPayments((prev) => [verified.payment, ...prev]);
         } else if (payInit.paymentUrl) {
-          window.open(payInit.paymentUrl, "_blank", "noopener,noreferrer");
+          setBookings((prev) => [finalBooking, ...prev]);
+          window.location.assign(payInit.paymentUrl);
+          return { ok: true, booking: finalBooking, redirecting: true };
         }
       }
 
@@ -571,11 +693,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const { paymentUrl, simulateReturnUrl, payment } = await api.createVnpayPayment(bookingId);
       if (!simulateReturnUrl) {
-        window.open(paymentUrl, "_blank", "noopener,noreferrer");
+        window.location.assign(paymentUrl);
         return {
           ok: true,
           txnRef: payment.vnpTxnRef,
-          signature: "ĐÃ CHUYỂN SANG CỔNG VNPAY",
+          signature: "ĐANG CHUYỂN HƯỚNG VNPAY",
+          redirecting: true,
         };
       }
       const verified = await api.verifyVnpayReturn(simulateReturnUrl);
@@ -637,8 +760,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const { review } = await api.reportReview(reviewId, reason);
       setReviews((prev) => prev.map((r) => (r.id === reviewId ? review : r)));
-    } catch {
-      // ignore
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể gửi báo cáo đánh giá.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -646,8 +772,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const { review } = await api.replyReview(reviewId, replyText);
       setReviews((prev) => prev.map((r) => (r.id === reviewId ? review : r)));
-    } catch {
-      // ignore
+      showToast("success", "Đã đăng phản hồi đánh giá.");
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể gửi phản hồi.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -655,8 +785,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const { salon } = await api.updateSalon(salonId, updates);
       setSalons((prev) => prev.map((s) => (s.id === salonId ? salon : s)));
-    } catch {
-      // ignore
+      showToast("success", "Đã lưu thông tin cơ sở Salon.");
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Cập nhật thông tin Salon thất bại.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -672,8 +806,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
         setServices((prev) => [...prev, service]);
       }
-    } catch {
-      // ignore
+      await loadPublicData();
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể lưu dịch vụ.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -681,9 +819,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await api.deleteService(serviceId);
       setServices((prev) => prev.filter((s) => s.id !== serviceId));
+      await loadPublicData();
       return { ok: true };
     } catch (err: any) {
-      return { ok: false, error: err?.message || "Không thể xóa dịch vụ." };
+      const msg = err?.message || "Không thể xóa dịch vụ.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -696,8 +837,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const { barber } = await api.createBarber(barberInput);
         setBarbers((prev) => [...prev, barber]);
       }
-    } catch {
-      // ignore
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể lưu thông tin nhân viên.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -707,7 +851,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setBarbers((prev) => prev.filter((b) => b.id !== barberId));
       return { ok: true };
     } catch (err: any) {
-      return { ok: false, error: err?.message || "Không thể xóa nhân viên." };
+      const msg = err?.message || "Không thể xóa nhân viên.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
+    }
+  };
+
+  const createVoucher: AppContextType["createVoucher"] = async (payload) => {
+    try {
+      const { voucher } = await api.createVoucher(payload);
+      setVouchers((prev) => [voucher, ...prev.filter((v) => v.code !== voucher.code)]);
+      showToast("success", `Đã tạo mã giảm giá ${voucher.code}.`);
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể tạo mã giảm giá.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
+    }
+  };
+
+  const deleteVoucher: AppContextType["deleteVoucher"] = async (code) => {
+    try {
+      await api.deleteVoucher(code);
+      setVouchers((prev) => prev.filter((v) => v.code !== code));
+      showToast("success", `Đã xóa mã giảm giá ${code}.`);
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể xóa mã giảm giá.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -719,13 +891,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUsers((prev) => prev.map((u) => (u.id === targetUserId ? user : u)));
       return { ok: true };
     } catch (err: any) {
-      return { ok: false, error: err?.message || "Không thể thay đổi trạng thái tài khoản." };
+      const msg = err?.message || "Không thể thay đổi trạng thái tài khoản.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
   const toggleSalonStatus: AppContextType["toggleSalonStatus"] = async (salonId, field) => {
     const target = salons.find((s) => s.id === salonId);
-    if (!target) return;
+    if (!target) return { ok: false, error: "Không tìm thấy salon." };
     const payload =
       field === "verified"
         ? { verified: !target.verified }
@@ -733,18 +907,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const { salon } = await api.manageSalon(salonId, payload);
       setSalons((prev) => prev.map((s) => (s.id === salonId ? salon : s)));
-    } catch {
-      // ignore
+      showToast("success", `Đã cập nhật trạng thái của ${salon.name}.`);
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể cập nhật trạng thái salon.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
   const addCategory: AppContextType["addCategory"] = async (name, description) => {
-    if (!name.trim()) return;
+    if (!name.trim()) return { ok: false, error: "Vui lòng nhập tên danh mục." };
     try {
       const { category } = await api.createCategory(name.trim(), description.trim());
       setCategories((prev) => [...prev, category]);
-    } catch {
-      // ignore
+      showToast("success", "Đã thêm danh mục mới.");
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể thêm danh mục.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
+    }
+  };
+
+  const updateCategory: AppContextType["updateCategory"] = async (id, name, description) => {
+    try {
+      const { category } = await api.updateCategory(id, name.trim(), description.trim());
+      setCategories((prev) => prev.map((c) => (c.id === id ? category : c)));
+      showToast("success", "Đã cập nhật danh mục.");
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể cập nhật danh mục.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -754,7 +949,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setCategories((prev) => prev.filter((c) => c.id !== categoryId));
       return { ok: true };
     } catch (err: any) {
-      return { ok: false, error: err?.message || "Không thể xóa danh mục." };
+      const msg = err?.message || "Không thể xóa danh mục.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -766,9 +963,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else if (res.review) {
         setReviews((prev) => prev.map((r) => (r.id === reviewId ? res.review : r)));
       }
-      await loadPublicData();
-    } catch {
-      // ignore
+      if (currentUser?.role === "admin") {
+        const [salonsRes, reviewsRes] = await Promise.all([api.getSalons(), api.getReviews()]);
+        setSalons(salonsRes.salons || []);
+        setReviews(reviewsRes.reviews || []);
+      } else {
+        await loadPublicData();
+      }
+      showToast("success", "Đã cập nhật kiểm duyệt đánh giá.");
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể kiểm duyệt đánh giá.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -782,8 +989,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (payment) {
         setPayments((prev) => prev.map((p) => (p.bookingId === bookingId ? payment : p)));
       }
-    } catch {
-      // ignore
+      showToast("success", approve ? `Đã duyệt hoàn tiền cho lịch ${bookingId}.` : `Đã từ chối hoàn tiền lịch ${bookingId}.`);
+      return { ok: true };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể xử lý yêu cầu hoàn tiền.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -850,9 +1061,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteService,
         saveBarber,
         deleteBarber,
+        createVoucher,
+        deleteVoucher,
         toggleUserLock,
         toggleSalonStatus,
         addCategory,
+        updateCategory,
         deleteCategory,
         moderateReview,
         processRefundAdmin,

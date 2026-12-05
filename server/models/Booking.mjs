@@ -28,6 +28,8 @@ const bookingSchema = new mongoose.Schema(
     status: { type: String, enum: BOOKING_STATUS, default: "pending" },
     note: { type: String, default: "", maxlength: 500 },
     reviewed: { type: Boolean, default: false },
+    preRefundStatus: { type: String, default: "" },
+    refundRejected: { type: Boolean, default: false },
     createdAt: { type: Date, default: Date.now },
   },
   schemaOptions()

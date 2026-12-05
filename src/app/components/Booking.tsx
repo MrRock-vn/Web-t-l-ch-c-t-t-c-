@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Check,
   ChevronRight,
@@ -13,24 +13,26 @@ import {
 import { useApp } from "../context/AppContext";
 import { api, localDateISO } from "../lib/api";
 
-const DATES = Array.from({ length: 7 }, (_, i) => {
-  const d = new Date();
-  d.setDate(d.getDate() + i);
-  return {
-    date: d,
-    label:
-      i === 0
-        ? "Hôm nay"
-        : i === 1
-        ? "Ngày mai"
-        : d.toLocaleDateString("vi-VN", {
-            weekday: "short",
-            day: "2-digit",
-            month: "2-digit",
-          }),
-    key: localDateISO(d),
-  };
-});
+function buildUpcomingDates() {
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() + i);
+    return {
+      date: d,
+      label:
+        i === 0
+          ? "Hôm nay"
+          : i === 1
+          ? "Ngày mai"
+          : d.toLocaleDateString("vi-VN", {
+              weekday: "short",
+              day: "2-digit",
+              month: "2-digit",
+            }),
+      key: localDateISO(d),
+    };
+  });
+}
 
 const TIME_SLOTS = [
   "08:00",
@@ -85,10 +87,11 @@ export function Booking() {
     showToast,
   } = useApp();
 
+  const dates = useMemo(() => buildUpcomingDates(), []);
   const [step, setStep] = useState(1);
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const [selectedBarber, setSelectedBarber] = useState("");
-  const [selectedDate, setSelectedDate] = useState(DATES[0].key);
+  const [selectedDate, setSelectedDate] = useState(() => localDateISO(new Date()));
   const [selectedTime, setSelectedTime] = useState("");
   const [countdown, setCountdown] = useState(600);
   const [payment, setPayment] = useState<"counter" | "vnpay">("counter");
@@ -99,6 +102,7 @@ export function Booking() {
   });
   const [bookingError, setBookingError] = useState("");
   const [createdBookingCode, setCreatedBookingCode] = useState<string | null>(null);
+  const [createdPaymentPaid, setCreatedPaymentPaid] = useState(false);
   const [availableSlots, setAvailableSlots] = useState<string[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [findingNearest, setFindingNearest] = useState(false);
@@ -153,7 +157,7 @@ export function Booking() {
   );
   const displayBarbers = [
     { id: "any", name: "Bất kỳ ai", title: "Thợ rảnh sớm nhất tại salon", rating: null as number | null },
-    ...(salonBarbers.length > 0 ? salonBarbers : barbers).map((b) => ({
+    ...salonBarbers.map((b) => ({
       id: b.id,
       name: b.shortName || b.name,
       title: `${b.title} (${b.workStart}-${b.workEnd})`,
@@ -207,7 +211,7 @@ export function Booking() {
     if (!chosenSalon || !selectedBarber) return;
     setFindingNearest(true);
     try {
-      for (const d of DATES) {
+      for (const d of dates) {
         if (d.key === selectedDate) continue;
         const res = await api.getAvailability(chosenSalon.id, {
           barberId: selectedBarber,
@@ -231,6 +235,8 @@ export function Booking() {
   };
 
   const toggleService = (id: string) => {
+    setAppliedVoucher(null);
+    setVoucherError("");
     setSelectedServices((prev) =>
       prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]
     );
@@ -302,6 +308,8 @@ export function Booking() {
       setBookingError(res.error || "Không thể đặt lịch. Vui lòng kiểm tra lại khung giờ.");
       return;
     }
+    if (res.redirecting) return;
+    setCreatedPaymentPaid(res.booking.paymentStatus === "paid");
     setCreatedBookingCode(res.booking.id);
   };
 
@@ -362,8 +370,8 @@ export function Booking() {
             }}
           >
             Cảm ơn bạn đã tin tưởng <strong>Barber Spa</strong> ({chosenSalon.name}).{" "}
-            {payment === "vnpay"
-              ? "Giao dịch thanh toán qua VNPay Sandbox đã được xác thực chữ ký thành công!"
+            {createdPaymentPaid
+              ? "Giao dịch thanh toán qua VNPay đã được xác thực chữ ký thành công!"
               : "Lịch hẹn đã được ghi nhận ở trạng thái Chờ xác nhận."}
           </p>
           <div
@@ -639,6 +647,8 @@ export function Booking() {
                     setSelectedSalonIdForBooking(Number(e.target.value));
                     setSelectedServices([]);
                     setSelectedBarber("");
+                    setAppliedVoucher(null);
+                    setVoucherError("");
                   }}
                   style={{
                     padding: "8px 12px",
@@ -980,7 +990,7 @@ export function Booking() {
                   marginBottom: 28,
                 }}
               >
-                {DATES.map((d) => {
+                {dates.map((d) => {
                   const sel = selectedDate === d.key;
                   return (
                     <button
@@ -1180,7 +1190,7 @@ export function Booking() {
                     },
                     {
                       label: "Ngày",
-                      value: DATES.find((d) => d.key === selectedDate)?.label,
+                      value: dates.find((d) => d.key === selectedDate)?.label || selectedDate,
                     },
                     { label: "Giờ", value: selectedTime },
                     { label: "Thời lượng", value: `${totalDuration} phút` },

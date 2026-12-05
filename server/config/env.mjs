@@ -13,6 +13,10 @@ export const env = {
   MONGO_URI: process.env.MONGO_URI || "",
   // Mặc định FALSE để tránh mất dữ liệu im lặng khi MongoDB chưa chạy; chỉ bật true rõ ràng ở dev/demo
   MEMORY_DB_FALLBACK: process.env.MEMORY_DB_FALLBACK === "true",
+  // Không tự động seed tài khoản mẫu ở production trừ khi bật AUTO_SEED=true tường minh
+  AUTO_SEED:
+    process.env.AUTO_SEED === "true" ||
+    (process.env.AUTO_SEED !== "false" && (process.env.NODE_ENV || "development") !== "production"),
   JWT_SECRET: process.env.JWT_SECRET || "",
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || "7d",
   BCRYPT_ROUNDS: Number(process.env.BCRYPT_ROUNDS) || 10,

@@ -19,9 +19,9 @@ const router = Router();
 
 // ────────────────── PUBLIC ──────────────────
 router.get("/salons", optionalAuth, getSalons);
-router.get("/salons/:id", getSalonById);
-router.get("/services", getServices);
-router.get("/barbers", getBarbers);
+router.get("/salons/:id", optionalAuth, getSalonById);
+router.get("/services", optionalAuth, getServices);
+router.get("/barbers", optionalAuth, getBarbers);
 router.get("/categories", getCategories);
 
 // ────────────────── OWNER / ADMIN ──────────────────

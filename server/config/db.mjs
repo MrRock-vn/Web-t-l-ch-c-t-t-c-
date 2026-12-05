@@ -21,7 +21,7 @@ function maskMongoUri(uri = "") {
  * 2. Nếu thất bại và MEMORY_DB_FALLBACK=true (hoặc USE_MEMORY_DB=1 trong test) -> dùng mongodb-memory-server.
  * 3. Tự động seed dữ liệu mẫu nếu collection users đang trống.
  */
-export async function connectDB({ autoSeed = true } = {}) {
+export async function connectDB({ autoSeed = env.AUTO_SEED } = {}) {
   if (mongoose.connection.readyState === 1) {
     return mongoose.connection;
   }
@@ -68,7 +68,10 @@ export async function connectDB({ autoSeed = true } = {}) {
   // Đảm bảo các index (kể cả partial unique index và Review.bookingId unique) được đồng bộ
   await mongoose.connection.syncIndexes();
 
-  if (autoSeed) {
+  const shouldSeed =
+    autoSeed || (connectionMode === "memory" && process.env.AUTO_SEED !== "false");
+
+  if (shouldSeed) {
     const userCount = await User.countDocuments();
     if (userCount === 0) {
       console.log("[db] Database trống — tự động chạy seedDatabase()...");

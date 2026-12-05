@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
+import mongoose from "mongoose";
 import { env } from "../config/env.mjs";
+import { RevokedToken } from "../models/RevokedToken.mjs";
 import { badRequest, forbidden, HttpError } from "../utils/HttpError.mjs";
 
 // ============================================================================
@@ -97,22 +99,41 @@ export function sanitizeXss(req, _res, next) {
 //    - Token Blacklist (thu hồi JWT khi đăng xuất)
 // ============================================================================
 const loginAttempts = new Map(); // key -> { count, resetAt }
+const MAX_RATE_KEYS = 2000;
+
+function bumpRateKey(key, now, windowMs) {
+  const entry = loginAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    const fresh = { count: 1, resetAt: now + windowMs };
+    loginAttempts.set(key, fresh);
+    return fresh;
+  }
+  entry.count += 1;
+  return entry;
+}
 
 export function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 10, message } = {}) {
   return (req, res, next) => {
-    const emailPart = String(req.body?.email || "").toLowerCase().trim();
-    const key = `${req.ip || "local"}:${req.path}:${emailPart}`;
     const now = Date.now();
-    const entry = loginAttempts.get(key);
-
-    if (!entry || now > entry.resetAt) {
-      loginAttempts.set(key, { count: 1, resetAt: now + windowMs });
-      return next();
+    if (loginAttempts.size > MAX_RATE_KEYS) {
+      for (const [k, v] of loginAttempts) {
+        if (now > v.resetAt) loginAttempts.delete(k);
+      }
+      if (loginAttempts.size > MAX_RATE_KEYS) loginAttempts.clear();
     }
 
-    entry.count += 1;
-    if (entry.count > max) {
-      const retryAfterSec = Math.ceil((entry.resetAt - now) / 1000);
+    const ip = req.ip || "local";
+    const ipEntry = bumpRateKey(`ip:${ip}:${req.path}`, now, windowMs);
+    const emailPart = String(req.body?.email || "").toLowerCase().trim();
+    const acctEntry = emailPart
+      ? bumpRateKey(`acct:${ip}:${req.path}:${emailPart}`, now, windowMs)
+      : null;
+
+    const blockedEntry =
+      ipEntry.count > max * 3 ? ipEntry : acctEntry && acctEntry.count > max ? acctEntry : null;
+
+    if (blockedEntry) {
+      const retryAfterSec = Math.max(1, Math.ceil((blockedEntry.resetAt - now) / 1000));
       res.setHeader("Retry-After", String(retryAfterSec));
       return next(
         new HttpError(
@@ -130,24 +151,40 @@ export function resetRateLimiter() {
   loginAttempts.clear();
 }
 
-// Danh sách JWT đã bị thu hồi (jti -> exp timestamp ms)
+// Bộ nhớ đệm kết hợp lưu trữ bền vững MongoDB cho JWT bị thu hồi khi đăng xuất
 const revokedTokens = new Map();
 
-export function revokeToken(jti, expSeconds) {
+export async function revokeToken(jti, expSeconds) {
   if (!jti) return;
-  const expiresAt = expSeconds ? expSeconds * 1000 : Date.now() + 7 * 24 * 60 * 60 * 1000;
-  revokedTokens.set(jti, expiresAt);
+  const expiresAtMs = expSeconds ? expSeconds * 1000 : Date.now() + 7 * 24 * 60 * 60 * 1000;
+  revokedTokens.set(jti, expiresAtMs);
+  if (mongoose.connection.readyState === 1) {
+    await RevokedToken.updateOne(
+      { jti },
+      { $set: { jti, expiresAt: new Date(expiresAtMs) } },
+      { upsert: true }
+    ).catch(() => {});
+  }
 }
 
-export function isTokenRevoked(jti) {
+export async function isTokenRevoked(jti) {
   if (!jti) return false;
   const exp = revokedTokens.get(jti);
-  if (!exp) return false;
-  if (Date.now() > exp) {
-    revokedTokens.delete(jti);
-    return false;
+  if (exp) {
+    if (Date.now() > exp) {
+      revokedTokens.delete(jti);
+      return false;
+    }
+    return true;
   }
-  return true;
+  if (mongoose.connection.readyState === 1) {
+    const doc = await RevokedToken.findOne({ jti, expiresAt: { $gt: new Date() } }).lean();
+    if (doc) {
+      revokedTokens.set(jti, doc.expiresAt.getTime());
+      return true;
+    }
+  }
+  return false;
 }
 
 // ============================================================================
@@ -162,7 +199,11 @@ function parseCookies(cookieHeader = "") {
     if (idx > 0) {
       const k = part.slice(0, idx).trim();
       const v = part.slice(idx + 1).trim();
-      cookies[k] = decodeURIComponent(v);
+      try {
+        cookies[k] = decodeURIComponent(v);
+      } catch {
+        cookies[k] = v;
+      }
     }
   }
   return cookies;
@@ -223,7 +264,7 @@ export function securityHeaders(req, res, next) {
   // Content Security Policy chống XSS
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://images.unsplash.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
   );
   // 9. Transport Layer Protection (HSTS)
   res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");

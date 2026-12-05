@@ -140,6 +140,14 @@ test("OWASP #5 (CSRF): Chặn Origin lạ và kiểm tra Double-Submit CSRF Toke
     .set("X-CSRF-Token", csrfToken)
     .send({ address: "15 Phố Huế, Hà Nội" });
   assert.equal(validCsrf.status, 200);
+
+  // Cookie chứa ký tự % sai chuẩn URI không được làm sập server (500)
+  const malformedCookie = await request(app)
+    .put("/api/auth/profile")
+    .set("Authorization", `Bearer ${customerToken}`)
+    .set("Cookie", "bad=%E0%A4%A")
+    .send({ address: "15 Phố Huế, Hà Nội" });
+  assert.equal(malformedCookie.status, 200);
 });
 
 // ============================================================================

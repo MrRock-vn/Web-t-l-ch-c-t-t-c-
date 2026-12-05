@@ -16,15 +16,19 @@ services:
       - key: BCRYPT_ROUNDS
         value: "10"
       - key: MEMORY_DB_FALLBACK
-        value: "true"
+        value: "false"
+      - key: AUTO_SEED
+        value: "false"
       - key: MONGO_URI
         sync: false
       - key: VNP_TMN_CODE
-        value: BARBERSPA01
+        value: 5652YMTY
       - key: VNP_HASH_SECRET
-        generateValue: true
+        sync: false
       - key: VNP_URL
         value: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
+      - key: VNP_RETURN_URL
+        value: https://sonrise.id.vn/api/payments/vnpay/return
       - key: VNP_SIMULATE
         value: "false"
       - key: ALLOWED_ORIGINS

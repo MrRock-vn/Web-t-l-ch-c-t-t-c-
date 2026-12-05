@@ -5,7 +5,7 @@ import { Review, Booking, Salon, Barber } from "../models/index.mjs";
 /**
  * Tính lại điểm rating trung bình và số lượng đánh giá của salon & barber ở server.
  */
-async function recalculateRatings(salonId, barberShortName) {
+async function recalculateRatings(salonId, barberId, barberShortName) {
   const visibleSalonReviews = await Review.find({ salonId, hidden: { $ne: true } });
   const count = visibleSalonReviews.length;
   const avg =
@@ -15,16 +15,21 @@ async function recalculateRatings(salonId, barberShortName) {
 
   await Salon.findOneAndUpdate({ id: salonId }, { $set: { rating: avg, reviews: count } });
 
-  if (barberShortName) {
-    const barberReviews = visibleSalonReviews.filter((r) => r.barber === barberShortName);
-    if (barberReviews.length > 0) {
-      const bAvg =
-        Math.round((barberReviews.reduce((sum, r) => sum + r.rating, 0) / barberReviews.length) * 10) / 10;
-      await Barber.findOneAndUpdate(
-        { salonId, $or: [{ shortName: barberShortName }, { name: barberShortName }] },
-        { $set: { rating: bAvg, reviews: barberReviews.length } }
-      );
-    }
+  if (barberId || barberShortName) {
+    const barberReviews = visibleSalonReviews.filter(
+      (r) =>
+        (barberId && r.barberId === barberId) ||
+        (!r.barberId && barberShortName && r.barber === barberShortName)
+    );
+    const bCount = barberReviews.length;
+    const bAvg =
+      bCount > 0
+        ? Math.round((barberReviews.reduce((sum, r) => sum + r.rating, 0) / bCount) * 10) / 10
+        : 5;
+    const barberFilter = barberId
+      ? { id: barberId }
+      : { salonId, $or: [{ shortName: barberShortName }, { name: barberShortName }] };
+    await Barber.findOneAndUpdate(barberFilter, { $set: { rating: bAvg, reviews: bCount } });
   }
 }
 
@@ -59,11 +64,23 @@ export const getReviews = asyncHandler(async (req, res) => {
   if (req.query.salonId) {
     filter.salonId = Number(req.query.salonId);
   }
-  if (req.query.barber) {
+  if (req.query.barberId) {
+    filter.barberId = req.query.barberId;
+  } else if (req.query.barber) {
     filter.barber = req.query.barber;
   }
 
-  const reviews = await Review.find(filter).sort({ createdAt: -1 });
+  if (req.query.limit) {
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 20));
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const [reviews, total] = await Promise.all([
+      Review.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      Review.countDocuments(filter),
+    ]);
+    return res.json({ reviews, total, page, limit });
+  }
+
+  const reviews = await Review.find(filter).sort({ createdAt: -1 }).limit(500);
   res.json({ reviews });
 });
 
@@ -123,6 +140,7 @@ export const createReview = asyncHandler(async (req, res) => {
     text: String(text).trim(),
     photoUrl: photoUrl || "",
     service: booking.serviceNames,
+    barberId: booking.barberId,
     barber: barberShort,
     avatar: makeAvatar(req.user.name),
     salonId: booking.salonId,
@@ -132,7 +150,7 @@ export const createReview = asyncHandler(async (req, res) => {
   booking.reviewed = true;
   await booking.save();
 
-  await recalculateRatings(booking.salonId, barberShort);
+  await recalculateRatings(booking.salonId, booking.barberId, barberShort);
 
   res.status(201).json({ review });
 });
@@ -163,7 +181,7 @@ export const updateReview = asyncHandler(async (req, res) => {
   }
 
   await review.save();
-  await recalculateRatings(review.salonId, review.barber);
+  await recalculateRatings(review.salonId, review.barberId, review.barber);
 
   res.json({ review });
 });
@@ -216,11 +234,11 @@ export const moderateReview = asyncHandler(async (req, res) => {
     throw badRequest("Hành động không hợp lệ (cho phép: keep, hide, delete).");
   }
 
-  const { salonId, barber } = review;
+  const { salonId, barberId, barber } = review;
 
   if (action === "delete") {
     await Review.deleteOne({ _id: review._id });
-    await recalculateRatings(salonId, barber);
+    await recalculateRatings(salonId, barberId, barber);
     return res.json({ message: "Đã xóa đánh giá.", id: review.id });
   }
 
@@ -234,7 +252,7 @@ export const moderateReview = asyncHandler(async (req, res) => {
   }
 
   await review.save();
-  await recalculateRatings(salonId, barber);
+  await recalculateRatings(salonId, barberId, barber);
 
   res.json({ review });
 });

@@ -10,6 +10,27 @@ async function assertOwnsSalon(user, salonId) {
   }
 }
 
+async function syncSalonPriceFrom(salonId) {
+  const cheapest = await Service.findOne({ salonId, active: true }).sort({ price: 1 });
+  await Salon.updateOne({ id: salonId }, { $set: { priceFrom: cheapest ? cheapest.price : 0 } });
+}
+
+async function applyVisibleSalonFilter(user, filter) {
+  if (user?.role === "admin") return true;
+  const hiddenQuery =
+    user?.role === "owner"
+      ? { status: "hidden", ownerId: { $ne: user.id } }
+      : { status: "hidden" };
+  const hiddenSalons = await Salon.find(hiddenQuery, { id: 1 }).lean();
+  if (hiddenSalons.length === 0) return true;
+  const hiddenSet = new Set(hiddenSalons.map((s) => s.id));
+  if (filter.salonId !== undefined) {
+    return !hiddenSet.has(filter.salonId);
+  }
+  filter.salonId = { $nin: [...hiddenSet] };
+  return true;
+}
+
 // ────────────────────── PUBLIC ──────────────────────
 
 /**
@@ -40,25 +61,38 @@ export const getSalons = asyncHandler(async (req, res) => {
 export const getSalonById = asyncHandler(async (req, res) => {
   const salon = await Salon.findOne({ id: Number(req.params.id) });
   if (!salon) throw notFound("Không tìm thấy salon.");
+  if (
+    salon.status === "hidden" &&
+    req.user?.role !== "admin" &&
+    salon.ownerId !== req.user?.id
+  ) {
+    throw notFound("Không tìm thấy salon.");
+  }
   res.json({ salon });
 });
 
 /**
- * GET /services — Trả danh sách dịch vụ, hỗ trợ ?salonId= filter.
+ * GET /services — Trả danh sách dịch vụ, hỗ trợ ?salonId= filter (ẩn dịch vụ của salon bị khóa).
  */
 export const getServices = asyncHandler(async (req, res) => {
   const filter = {};
   if (req.query.salonId) filter.salonId = Number(req.query.salonId);
+  if (!(await applyVisibleSalonFilter(req.user, filter))) {
+    return res.json({ services: [] });
+  }
   const services = await Service.find(filter).sort({ id: 1 });
   res.json({ services });
 });
 
 /**
- * GET /barbers — Trả danh sách barber, hỗ trợ ?salonId= filter.
+ * GET /barbers — Trả danh sách barber, hỗ trợ ?salonId= filter (ẩn barber của salon bị khóa).
  */
 export const getBarbers = asyncHandler(async (req, res) => {
   const filter = {};
   if (req.query.salonId) filter.salonId = Number(req.query.salonId);
+  if (!(await applyVisibleSalonFilter(req.user, filter))) {
+    return res.json({ barbers: [] });
+  }
   const barbers = await Barber.find(filter).sort({ id: 1 });
   res.json({ barbers });
 });
@@ -120,6 +154,7 @@ export const createService = asyncHandler(async (req, res) => {
     ...(active !== undefined && { active }),
   });
 
+  await syncSalonPriceFrom(salonId);
   res.status(201).json({ service });
 });
 
@@ -148,6 +183,7 @@ export const updateService = asyncHandler(async (req, res) => {
   }
 
   await service.save();
+  await syncSalonPriceFrom(service.salonId);
   res.json({ service });
 });
 
@@ -172,6 +208,7 @@ export const deleteService = asyncHandler(async (req, res) => {
   }
 
   await Service.deleteOne({ _id: service._id });
+  await syncSalonPriceFrom(service.salonId);
   res.json({ message: "Đã xóa dịch vụ." });
 });
 

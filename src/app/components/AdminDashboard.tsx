@@ -26,21 +26,36 @@ export function AdminDashboard() {
     bookings,
     payments,
     reviews,
+    vouchers,
     toggleUserLock,
     toggleSalonStatus,
     addCategory,
+    updateCategory,
     deleteCategory,
+    createVoucher,
+    deleteVoucher,
     moderateReview,
     processRefundAdmin,
     setActiveView,
   } = useApp();
 
   const [tab, setTab] = useState<
-    "overview" | "users" | "salons" | "categories" | "moderation" | "refunds" | "nosql"
+    "overview" | "users" | "salons" | "categories" | "vouchers" | "moderation" | "refunds" | "nosql"
   >("overview");
   const [notice, setNotice] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [catName, setCatName] = useState("");
   const [catDesc, setCatDesc] = useState("");
+  const [voucherForm, setVoucherForm] = useState({
+    code: "",
+    title: "",
+    discountType: "percent" as "percent" | "fixed",
+    discountValue: 20,
+    maxDiscount: 80000,
+    minOrder: 100000,
+    maxUses: 100,
+    expiresAt: "2027-12-31",
+  });
   const [selectedCollection, setSelectedCollection] = useState<string>("bookings");
 
   const reportedReviews = reviews.filter((r) => r.reported || r.hidden);
@@ -184,6 +199,7 @@ export function AdminDashboard() {
             { id: "users", label: `Người dùng (${users.length})`, icon: Users },
             { id: "salons", label: `Kiểm duyệt Salon (${salons.length})`, icon: Store },
             { id: "categories", label: `Danh mục dịch vụ (${categories.length})`, icon: FolderTree },
+            { id: "vouchers", label: `Mã giảm giá (${vouchers.length})`, icon: CreditCard },
             { id: "moderation", label: `Báo cáo đánh giá (${reportedReviews.length})`, icon: Flag },
             { id: "refunds", label: `Hoàn tiền & Lịch hẹn (${refundRequests.length})`, icon: CreditCard },
             { id: "nosql", label: "CSDL NoSQL Collections", icon: Database },
@@ -472,12 +488,22 @@ export function AdminDashboard() {
         {tab === "categories" && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr", gap: 24 }}>
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                addCategory(catName, catDesc);
+                const res = editingCatId
+                  ? await updateCategory(editingCatId, catName, catDesc)
+                  : await addCategory(catName, catDesc);
+                if (!res.ok) {
+                  setNotice({ type: "err", text: res.error || "Không thể lưu danh mục." });
+                  return;
+                }
+                setEditingCatId(null);
                 setCatName("");
                 setCatDesc("");
-                setNotice({ type: "ok", text: "Đã thêm danh mục dịch vụ mới!" });
+                setNotice({
+                  type: "ok",
+                  text: editingCatId ? "Đã cập nhật danh mục dịch vụ!" : "Đã thêm danh mục dịch vụ mới!",
+                });
               }}
               style={{
                 backgroundColor: "#FDFAF4",
@@ -491,7 +517,7 @@ export function AdminDashboard() {
               }}
             >
               <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, margin: 0 }}>
-                Thêm Danh mục chung
+                {editingCatId ? "Chỉnh sửa Danh mục" : "Thêm Danh mục chung"}
               </h3>
               <input
                 type="text"
@@ -519,8 +545,27 @@ export function AdminDashboard() {
                   cursor: "pointer",
                 }}
               >
-                + Thêm danh mục
+                {editingCatId ? "Lưu cập nhật" : "+ Thêm danh mục"}
               </button>
+              {editingCatId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCatId(null);
+                    setCatName("");
+                    setCatDesc("");
+                  }}
+                  style={{
+                    padding: "9px",
+                    borderRadius: 8,
+                    border: "1px solid rgba(31,26,23,0.2)",
+                    background: "#fff",
+                    cursor: "pointer",
+                  }}
+                >
+                  Hủy chỉnh sửa
+                </button>
+              )}
             </form>
 
             <div
@@ -559,22 +604,203 @@ export function AdminDashboard() {
                           {c.description} · Đang có <strong>{count}</strong> dịch vụ sử dụng
                         </div>
                       </div>
-                      <button
-                        onClick={() => handleDeleteCategory(c.id)}
-                        style={{
-                          padding: "8px 12px",
-                          borderRadius: 8,
-                          border: "1px solid rgba(181,72,58,0.3)",
-                          background: "rgba(181,72,58,0.08)",
-                          color: "#B5483A",
-                          cursor: "pointer",
-                        }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button
+                          onClick={() => {
+                            setEditingCatId(c.id);
+                            setCatName(c.name);
+                            setCatDesc(c.description);
+                          }}
+                          style={{
+                            padding: "8px 12px",
+                            borderRadius: 8,
+                            border: "1px solid rgba(200,146,59,0.4)",
+                            background: "rgba(200,146,59,0.1)",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Sửa
+                        </button>
+                        <button
+                          onClick={() => handleDeleteCategory(c.id)}
+                          style={{
+                            padding: "8px 12px",
+                            borderRadius: 8,
+                            border: "1px solid rgba(181,72,58,0.3)",
+                            background: "rgba(181,72,58,0.08)",
+                            color: "#B5483A",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* VOUCHERS */}
+        {tab === "vouchers" && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1.5fr", gap: 24 }}>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!voucherForm.code.trim()) return;
+                const res = await createVoucher({ ...voucherForm, salonId: null });
+                if (!res.ok) {
+                  setNotice({ type: "err", text: res.error || "Không thể tạo voucher." });
+                  return;
+                }
+                setVoucherForm({
+                  code: "",
+                  title: "",
+                  discountType: "percent",
+                  discountValue: 20,
+                  maxDiscount: 80000,
+                  minOrder: 100000,
+                  maxUses: 100,
+                  expiresAt: "2027-12-31",
+                });
+                setNotice({ type: "ok", text: "Đã phát hành mã giảm giá toàn nền tảng!" });
+              }}
+              style={{
+                backgroundColor: "#FDFAF4",
+                borderRadius: 18,
+                padding: 24,
+                border: "1px solid rgba(31,26,23,0.08)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                height: "fit-content",
+              }}
+            >
+              <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, margin: 0 }}>
+                Phát hành Voucher Toàn nền tảng
+              </h3>
+              <input
+                type="text"
+                required
+                placeholder="Mã giảm giá (VD: SUMMER50)"
+                value={voucherForm.code}
+                onChange={(e) => setVoucherForm({ ...voucherForm, code: e.target.value.toUpperCase() })}
+                style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)" }}
+              />
+              <input
+                type="text"
+                placeholder="Tiêu đề ưu đãi..."
+                value={voucherForm.title}
+                onChange={(e) => setVoucherForm({ ...voucherForm, title: e.target.value })}
+                style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)" }}
+              />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <select
+                  value={voucherForm.discountType}
+                  onChange={(e) =>
+                    setVoucherForm({ ...voucherForm, discountType: e.target.value as "percent" | "fixed" })
+                  }
+                  style={{ padding: "10px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)" }}
+                >
+                  <option value="percent">Giảm %</option>
+                  <option value="fixed">Giảm tiền mặt (₫)</option>
+                </select>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  value={voucherForm.discountValue}
+                  onChange={(e) => setVoucherForm({ ...voucherForm, discountValue: Number(e.target.value) })}
+                  style={{ padding: "10px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)" }}
+                />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Đơn tối thiểu"
+                  value={voucherForm.minOrder}
+                  onChange={(e) => setVoucherForm({ ...voucherForm, minOrder: Number(e.target.value) })}
+                  style={{ padding: "10px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)" }}
+                />
+                <input
+                  type="date"
+                  required
+                  value={voucherForm.expiresAt}
+                  onChange={(e) => setVoucherForm({ ...voucherForm, expiresAt: e.target.value })}
+                  style={{ padding: "10px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)" }}
+                />
+              </div>
+              <button
+                type="submit"
+                style={{
+                  padding: "12px",
+                  borderRadius: 10,
+                  border: "none",
+                  backgroundColor: "#C8923B",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                + Tạo Voucher
+              </button>
+            </form>
+
+            <div
+              style={{
+                backgroundColor: "#FDFAF4",
+                borderRadius: 18,
+                padding: 24,
+                border: "1px solid rgba(31,26,23,0.08)",
+              }}
+            >
+              <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, marginBottom: 14 }}>
+                Danh sách Mã giảm giá đang có
+              </h3>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {vouchers.map((v) => (
+                  <div
+                    key={v.code}
+                    style={{
+                      padding: "14px 16px",
+                      borderRadius: 12,
+                      backgroundColor: "#fff",
+                      border: "1px solid rgba(31,26,23,0.08)",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700 }}>
+                        {v.code} — {v.title}{" "}
+                        <span style={{ fontSize: 11, color: "#C8923B" }}>
+                          ({v.salonId ? `Salon #${v.salonId}` : "Toàn nền tảng"})
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, color: "#8A8178" }}>
+                        Đã dùng: {v.usedCount}/{v.maxUses} · Hết hạn: {v.expiresAt}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => deleteVoucher(v.code)}
+                      style={{
+                        padding: "8px 12px",
+                        borderRadius: 8,
+                        border: "1px solid rgba(181,72,58,0.3)",
+                        background: "rgba(181,72,58,0.08)",
+                        color: "#B5483A",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -641,7 +867,7 @@ export function AdminDashboard() {
                       </button>
                     )}
                     <button
-                      onClick={() => moderateReview(r.id, "hide")}
+                      onClick={() => moderateReview(r.id, r.hidden ? "keep" : "hide")}
                       style={{
                         padding: "7px 12px",
                         borderRadius: 8,
@@ -717,9 +943,11 @@ export function AdminDashboard() {
                   {b.paymentStatus === "refund_requested" && (
                     <div style={{ display: "flex", gap: 8 }}>
                       <button
-                        onClick={() => {
-                          processRefundAdmin(b.id, true);
-                          setNotice({ type: "ok", text: `Đã duyệt hoàn tiền VNPay cho lịch hẹn ${b.id}!` });
+                        onClick={async () => {
+                          const res = await processRefundAdmin(b.id, true);
+                          if (res.ok) {
+                            setNotice({ type: "ok", text: `Đã duyệt hoàn tiền VNPay cho lịch hẹn ${b.id}!` });
+                          }
                         }}
                         style={{
                           padding: "8px 14px",
@@ -735,7 +963,12 @@ export function AdminDashboard() {
                         Duyệt hoàn tiền
                       </button>
                       <button
-                        onClick={() => processRefundAdmin(b.id, false)}
+                        onClick={async () => {
+                          const res = await processRefundAdmin(b.id, false);
+                          if (res.ok) {
+                            setNotice({ type: "ok", text: `Đã từ chối yêu cầu hoàn tiền cho lịch hẹn ${b.id}.` });
+                          }
+                        }}
                         style={{
                           padding: "8px 14px",
                           borderRadius: 8,
@@ -774,7 +1007,7 @@ export function AdminDashboard() {
                   Trình quản lý Cơ sở dữ liệu NoSQL (MongoDB Document Collections)
                 </h3>
                 <p style={{ fontSize: 13, color: "#8A8178", margin: "4px 0 0" }}>
-                  Lưu trữ tại <code>server/data/collections/*.collection.json</code> (tương thích trực tiếp với MongoDB Compass)
+                  Truy vấn trực tiếp từ các Collection trong MongoDB thông qua Mongoose ODM
                 </p>
               </div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>

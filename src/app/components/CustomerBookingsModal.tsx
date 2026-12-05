@@ -25,11 +25,13 @@ export function CustomerBookingsModal() {
     myBookingsOpen,
     setMyBookingsOpen,
     bookings,
+    reviews,
     cancelBooking,
     rescheduleBooking,
     payWithVnpaySandbox,
     requestRefund,
     submitReview,
+    editReview,
   } = useApp();
 
   const [filterStatus, setFilterStatus] = useState<string>("all");
@@ -79,8 +81,9 @@ export function CustomerBookingsModal() {
     };
   }, [editingBooking?.id, editingBooking?.salonId, editingBooking?.barberId, editingBooking?.totalDuration, newDate]);
 
-  // Review form state
+  // Review form state (tạo mới hoặc sửa đánh giá đã gửi)
   const [reviewBookingId, setReviewBookingId] = useState<string | null>(null);
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
   const [rating, setRating] = useState(5);
   const [reviewText, setReviewText] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
@@ -108,10 +111,11 @@ export function CustomerBookingsModal() {
 
   const handleVnpayPay = async (id: string) => {
     const res = await payWithVnpaySandbox(id);
+    if (res.redirecting) return;
     if (res.ok) {
       setNotice({
         type: "ok",
-        text: `Thanh toán VNPay Sandbox thành công! Mã GD: ${res.txnRef} · Chữ ký số: ${res.signature}`,
+        text: `Thanh toán VNPay thành công! Mã GD: ${res.txnRef} · Chữ ký số: ${res.signature}`,
       });
     } else if (res.error) {
       setNotice({ type: "err", text: res.error });
@@ -126,21 +130,26 @@ export function CustomerBookingsModal() {
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reviewBookingId) return;
-    const res = await submitReview({
-      bookingId: reviewBookingId,
-      rating,
-      text: reviewText,
-      photoUrl,
-    });
+    const res = editingReviewId
+      ? await editReview(editingReviewId, rating, reviewText)
+      : await submitReview({
+          bookingId: reviewBookingId,
+          rating,
+          text: reviewText,
+          photoUrl,
+        });
     if (!res.ok) {
-      setNotice({ type: "err", text: res.error || "Gửi đánh giá thất bại." });
+      setNotice({ type: "err", text: res.error || "Lưu đánh giá thất bại." });
       return;
     }
     setNotice({
       type: "ok",
-      text: "Đã gửi đánh giá thành công! Điểm trung bình của Salon đã được cập nhật.",
+      text: editingReviewId
+        ? "Đã cập nhật đánh giá thành công!"
+        : "Đã gửi đánh giá thành công! Điểm trung bình của Salon đã được cập nhật.",
     });
     setReviewBookingId(null);
+    setEditingReviewId(null);
     setReviewText("");
     setPhotoUrl("");
   };
@@ -501,7 +510,13 @@ export function CustomerBookingsModal() {
 
                     {bk.status === "completed" && !bk.reviewed && (
                       <button
-                        onClick={() => setReviewBookingId(bk.id)}
+                        onClick={() => {
+                          setEditingReviewId(null);
+                          setRating(5);
+                          setReviewText("");
+                          setPhotoUrl("");
+                          setReviewBookingId(bk.id);
+                        }}
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
@@ -519,6 +534,39 @@ export function CustomerBookingsModal() {
                         <Star size={13} /> Viết đánh giá dịch vụ
                       </button>
                     )}
+
+                    {bk.status === "completed" &&
+                      bk.reviewed &&
+                      (() => {
+                        const existingRev = reviews.find((r) => r.bookingId === bk.id);
+                        if (!existingRev) return null;
+                        return (
+                          <button
+                            onClick={() => {
+                              setEditingReviewId(existingRev.id);
+                              setRating(existingRev.rating);
+                              setReviewText(existingRev.text);
+                              setPhotoUrl(existingRev.photoUrl || "");
+                              setReviewBookingId(bk.id);
+                            }}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 6,
+                              padding: "8px 14px",
+                              borderRadius: 8,
+                              border: "1px solid rgba(200,146,59,0.4)",
+                              backgroundColor: "rgba(200,146,59,0.1)",
+                              color: "#14110F",
+                              fontSize: 12,
+                              fontWeight: 600,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Star size={13} /> Sửa đánh giá
+                          </button>
+                        );
+                      })()}
                   </div>
 
                   {/* Inline Reschedule Form (lấy khung giờ trống thật từ server) */}

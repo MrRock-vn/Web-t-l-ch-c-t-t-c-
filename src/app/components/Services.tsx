@@ -37,10 +37,27 @@ const SERVICES_ROW1 = [
 ];
 
 export function Services() {
-  const { setPreselectedServiceId } = useApp();
+  const {
+    services,
+    selectedSalonIdForBooking,
+    setSelectedSalonIdForBooking,
+    setPreselectedServiceId,
+  } = useApp();
 
-  const handleSelectService = (svcId: string) => {
-    setPreselectedServiceId(svcId);
+  const handleSelectService = (svcId: string, svcName: string) => {
+    const keyword = svcName.toLowerCase();
+    const matchInCurrentSalon = services.find(
+      (s) =>
+        s.salonId === selectedSalonIdForBooking &&
+        s.active &&
+        (s.id === svcId || s.name.toLowerCase().includes(keyword))
+    );
+    if (matchInCurrentSalon) {
+      setPreselectedServiceId(matchInCurrentSalon.id);
+    } else {
+      setSelectedSalonIdForBooking(1);
+      setPreselectedServiceId(svcId);
+    }
     document.getElementById("booking")?.scrollIntoView({ behavior: "smooth" });
   };
 
@@ -116,7 +133,7 @@ export function Services() {
             return (
               <div
                 key={svc.name}
-                onClick={() => handleSelectService(svc.id)}
+                onClick={() => handleSelectService(svc.id, svc.name)}
                 style={{
                   backgroundColor: "#FDFAF4",
                   borderRadius: 16,
@@ -347,7 +364,7 @@ export function Services() {
               </div>
             </div>
             <button
-              onClick={() => handleSelectService("combo-vip")}
+              onClick={() => handleSelectService("combo-vip", "Combo")}
               style={{
                 backgroundColor: "#C8923B",
                 color: "#14110F",

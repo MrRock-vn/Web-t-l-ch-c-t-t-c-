@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { conflict } from "../utils/HttpError.mjs";
 
 /**
  * Khóa phân tán nhẹ (SlotLock) theo `barberId:date` dùng unique index của MongoDB
@@ -34,9 +35,7 @@ export async function withBarberDateLock(barberId, date, fn) {
   }
 
   if (!acquired) {
-    const err = new Error("Hệ thống đang xử lý lịch hẹn khác cho thợ này. Vui lòng thử lại sau giây lát.");
-    err.status = 409;
-    throw err;
+    throw conflict("Hệ thống đang xử lý lịch hẹn khác cho thợ này. Vui lòng thử lại sau giây lát.");
   }
 
   try {

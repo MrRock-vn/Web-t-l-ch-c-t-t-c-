@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import request from "supertest";
 
-// Buộc dùng MongoDB in-memory khi chạy bộ test tự động để cô lập hoàn toàn dữ liệu
+// Buộc dùng MongoDB in-memory và bật mô phỏng callback khi chạy bộ test tự động để cô lập hoàn toàn dữ liệu
 process.env.USE_MEMORY_DB = "1";
+process.env.VNP_SIMULATE = "true";
 
 import { app, connectDB } from "../app.mjs";
 import { disconnectDB } from "../config/db.mjs";
@@ -11,6 +12,8 @@ import { seedDatabase } from "../seed.mjs";
 import { Booking, Salon, Barber, Payment } from "../models/index.mjs";
 import { todayISO, addDaysISO, vnDateTime } from "../utils/date.mjs";
 import { WEEKDAYS } from "../models/_shared.mjs";
+import { buildVnpaySignedQuery } from "../controllers/paymentController.mjs";
+import { env } from "../config/env.mjs";
 
 /**
  * Tìm một ngày tương lai (từ +2 ngày trở đi) mà ngày đó KHÔNG rơi vào các thứ trong `avoidWeekdays`.
@@ -697,4 +700,234 @@ test("Extra 6: Áp dụng Voucher tính giảm giá ở server & tạo thông b�
     .get("/api/notifications")
     .set("Authorization", `Bearer ${owner1Token}`);
   assert.equal(afterRead.body.unreadCount, 0);
+});
+
+// ============================================================================
+// Extra 7: Chặn lách luật đổi lịch < 2h, khóa nguyên tử Voucher, từ chối hoàn tiền & ẩn Salon
+// ============================================================================
+test("Extra 7: Chặn đổi lịch < 2h, chống vượt trần Voucher, khôi phục khi từ chối hoàn tiền & ẩn Salon", async () => {
+  // 1. Không cho đổi lịch hẹn đang diễn ra trong < 2 giờ tới (BS-99901 tạo ở TC05)
+  const nextDate = pickFutureDate(["Thứ Hai", "Thứ Tư"]);
+  const lateResched = await request(app)
+    .patch("/api/bookings/BS-99901/reschedule")
+    .set("Authorization", `Bearer ${customerToken}`)
+    .send({ date: nextDate, time: "15:30" });
+  assert.equal(lateResched.status, 400);
+
+  // 2. Voucher giới hạn 1 lượt (maxUses=1): 2 request đặt đồng thời ở 2 thợ khác nhau chỉ 1 đơn được hưởng
+  const createV = await request(app)
+    .post("/api/vouchers")
+    .set("Authorization", `Bearer ${adminToken}`)
+    .send({
+      code: "ONCE50K",
+      title: "Chỉ 1 lượt duy nhất",
+      discountType: "fixed",
+      discountValue: 50000,
+      minOrder: 50000,
+      maxUses: 1,
+      expiresAt: "2027-12-31",
+    });
+  assert.equal(createV.status, 201);
+
+  const raceVoucherDate = addDaysISO(nextDate, 5);
+  const [v1, v2] = await Promise.all([
+    request(app)
+      .post("/api/bookings")
+      .set("Authorization", `Bearer ${customerToken}`)
+      .send({
+        salonId: 1,
+        barberId: "khoi",
+        serviceIds: ["cat-toc"],
+        date: raceVoucherDate,
+        time: "13:00",
+        voucherCode: "ONCE50K",
+      }),
+    request(app)
+      .post("/api/bookings")
+      .set("Authorization", `Bearer ${customerToken}`)
+      .send({
+        salonId: 1,
+        barberId: "nam-phong",
+        serviceIds: ["cat-toc"],
+        date: raceVoucherDate,
+        time: "13:00",
+        voucherCode: "ONCE50K",
+      }),
+  ]);
+  assert.deepEqual([v1.status, v2.status].sort(), [201, 400]);
+
+  // Hủy đơn thắng -> hoàn lại lượt dùng voucher
+  const winnerId = v1.status === 201 ? v1.body.booking.id : v2.body.booking.id;
+  const cancelWin = await request(app)
+    .post(`/api/bookings/${winnerId}/cancel`)
+    .set("Authorization", `Bearer ${customerToken}`);
+  assert.equal(cancelWin.status, 200);
+
+  const recheckV = await request(app)
+    .post("/api/vouchers/validate")
+    .send({ code: "ONCE50K", salonId: 1, subtotal: 80000 });
+  assert.equal(recheckV.status, 200);
+
+  // 3. Từ chối hoàn tiền khôi phục lại trạng thái lịch hẹn và chặn gửi lại yêu cầu hoàn tiền
+  const bkPaid = await request(app)
+    .post("/api/bookings")
+    .set("Authorization", `Bearer ${customerToken}`)
+    .send({
+      salonId: 1,
+      barberId: "khoi",
+      serviceIds: ["cao-rau"],
+      date: raceVoucherDate,
+      time: "16:30",
+      paymentMethod: "vnpay",
+    });
+  assert.equal(bkPaid.status, 201);
+  const rBkId = bkPaid.body.booking.id;
+  const pInit = await request(app)
+    .post("/api/payments/vnpay/create")
+    .set("Authorization", `Bearer ${customerToken}`)
+    .send({ bookingId: rBkId });
+  await request(app).get(pInit.body.simulateReturnUrl).set("Accept", "application/json");
+
+  const reqRef = await request(app)
+    .post(`/api/payments/${rBkId}/refund-request`)
+    .set("Authorization", `Bearer ${customerToken}`);
+  assert.equal(reqRef.status, 200);
+
+  const rejRef = await request(app)
+    .patch(`/api/admin/payments/${rBkId}/refund`)
+    .set("Authorization", `Bearer ${adminToken}`)
+    .send({ action: "reject" });
+  assert.equal(rejRef.status, 200);
+  assert.equal(rejRef.body.booking.paymentStatus, "paid");
+  assert.equal(rejRef.body.booking.status, "confirmed");
+
+  const spamRef = await request(app)
+    .post(`/api/payments/${rBkId}/refund-request`)
+    .set("Authorization", `Bearer ${customerToken}`);
+  assert.equal(spamRef.status, 400);
+
+  // 4. Ẩn Salon (status=hidden) -> khách thường không xem được qua /api/salons/:id và /api/services?salonId=
+  await request(app)
+    .patch("/api/admin/salons/6")
+    .set("Authorization", `Bearer ${adminToken}`)
+    .send({ status: "hidden" });
+
+  const guestDetail = await request(app).get("/api/salons/6");
+  assert.equal(guestDetail.status, 404);
+
+  const guestSvcs = await request(app).get("/api/services?salonId=6");
+  assert.equal(guestSvcs.status, 200);
+  assert.equal(guestSvcs.body.services.length, 0);
+
+  const adminDetail = await request(app)
+    .get("/api/salons/6")
+    .set("Authorization", `Bearer ${adminToken}`);
+  assert.equal(adminDetail.status, 200);
+
+  // Khôi phục lại salon 6
+  await request(app)
+    .patch("/api/admin/salons/6")
+    .set("Authorization", `Bearer ${adminToken}`)
+    .send({ status: "active" });
+});
+
+// ============================================================================
+// Extra 8: Kiểm thử đủ 6 kịch bản SIT IPN chính thức của VNPay (/api/payments/vnpay/ipn)
+// ============================================================================
+test("Extra 8: VNPay IPN URL trả đúng chuẩn RspCode (97, 01, 04, 00, 02 & giao dịch hủy)", async () => {
+  const ipnDate = pickFutureDate(["Thứ Hai", "Thứ Tư"]);
+  const bkRes = await request(app)
+    .post("/api/bookings")
+    .set("Authorization", `Bearer ${customerToken}`)
+    .send({
+      salonId: 2,
+      barberId: "duc-anh",
+      serviceIds: ["svc-2-1"], // 90.000₫
+      date: ipnDate,
+      time: "09:30",
+      paymentMethod: "vnpay",
+    });
+  assert.equal(bkRes.status, 201);
+
+  const createPay = await request(app)
+    .post("/api/payments/vnpay/create")
+    .set("Authorization", `Bearer ${customerToken}`)
+    .send({ bookingId: bkRes.body.booking.id });
+  assert.equal(createPay.status, 201);
+  // Kiểm tra URL tạo ra mang đúng vnp_IpAddr IPv4 và vnp_ExpireDate
+  assert.match(createPay.body.paymentUrl, /vnp_IpAddr=127\.0\.0\.1/);
+  assert.match(createPay.body.paymentUrl, /vnp_ExpireDate=\d{14}/);
+
+  const txnRef = createPay.body.payment.vnpTxnRef;
+  const makeIpnUrl = (overrides = {}, tamperHash = false) => {
+    const params = {
+      vnp_Amount: "9000000",
+      vnp_BankCode: "NCB",
+      vnp_OrderInfo: `Thanh toan dat lich ${bkRes.body.booking.id}`,
+      vnp_ResponseCode: "00",
+      vnp_TmnCode: env.VNP_TMN_CODE,
+      vnp_TransactionNo: "14598211",
+      vnp_TransactionStatus: "00",
+      vnp_TxnRef: txnRef,
+      ...overrides,
+    };
+    const { signData, secureHash } = buildVnpaySignedQuery(params, env.VNP_HASH_SECRET);
+    return `/api/payments/vnpay/ipn?${signData}&vnp_SecureHash=${tamperHash ? "BADHASH00" : secureHash}`;
+  };
+
+  // Case 1: Sai chữ ký -> RspCode 97
+  const c97 = await request(app).get(makeIpnUrl({}, true));
+  assert.equal(c97.status, 200);
+  assert.equal(c97.body.RspCode, "97");
+
+  // Case 2: Không tìm thấy đơn -> RspCode 01
+  const c01 = await request(app).get(makeIpnUrl({ vnp_TxnRef: "BS-00000_NOTFOUND" }));
+  assert.equal(c01.status, 200);
+  assert.equal(c01.body.RspCode, "01");
+
+  // Case 3: Sai số tiền -> RspCode 04
+  const c04 = await request(app).get(makeIpnUrl({ vnp_Amount: "100000" }));
+  assert.equal(c04.status, 200);
+  assert.equal(c04.body.RspCode, "04");
+
+  // Case 4: Hợp lệ thành công -> RspCode 00 & cập nhật Booking paid/confirmed
+  const c00 = await request(app).get(makeIpnUrl());
+  assert.equal(c00.status, 200);
+  assert.equal(c00.body.RspCode, "00");
+  const updatedBk = await Booking.findOne({ id: bkRes.body.booking.id });
+  assert.equal(updatedBk.paymentStatus, "paid");
+  assert.equal(updatedBk.status, "confirmed");
+
+  // Case 5: Gọi lại đơn đã xử lý -> RspCode 02
+  const c02 = await request(app).get(makeIpnUrl());
+  assert.equal(c02.status, 200);
+  assert.equal(c02.body.RspCode, "02");
+
+  // Case 6: Giao dịch thất bại / khách hủy (ResponseCode = 24) -> RspCode 00 & Payment = failed
+  const bkFail = await request(app)
+    .post("/api/bookings")
+    .set("Authorization", `Bearer ${customerToken}`)
+    .send({
+      salonId: 2,
+      barberId: "duc-anh",
+      serviceIds: ["svc-2-4"], // 70.000₫
+      date: ipnDate,
+      time: "14:00",
+      paymentMethod: "vnpay",
+    });
+  const payFailInit = await request(app)
+    .post("/api/payments/vnpay/create")
+    .set("Authorization", `Bearer ${customerToken}`)
+    .send({ bookingId: bkFail.body.booking.id });
+  const failIpnUrl = makeIpnUrl({
+    vnp_TxnRef: payFailInit.body.payment.vnpTxnRef,
+    vnp_Amount: "7000000",
+    vnp_ResponseCode: "24",
+    vnp_TransactionStatus: "02",
+  });
+  const cFail = await request(app).get(failIpnUrl);
+  assert.equal(cFail.status, 200);
+  assert.equal(cFail.body.RspCode, "00");
+  const failedPayDoc = await Payment.findOne({ vnpTxnRef: payFailInit.body.payment.vnpTxnRef });
+  assert.equal(failedPayDoc.status, "failed");
 });

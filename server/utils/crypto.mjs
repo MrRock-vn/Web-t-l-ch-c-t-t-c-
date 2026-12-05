@@ -31,14 +31,18 @@ export function decryptSensitive(encoded) {
   if (!encoded || typeof encoded !== "string" || !encoded.startsWith("enc:v1:")) {
     return encoded || "";
   }
-  const [, , ivHex, tagHex, dataHex] = encoded.split(":");
-  const decipher = crypto.createDecipheriv(ALGORITHM, getAesKey(), Buffer.from(ivHex, "hex"));
-  decipher.setAuthTag(Buffer.from(tagHex, "hex"));
-  const decrypted = Buffer.concat([
-    decipher.update(Buffer.from(dataHex, "hex")),
-    decipher.final(),
-  ]);
-  return decrypted.toString("utf8");
+  try {
+    const [, , ivHex, tagHex, dataHex] = encoded.split(":");
+    const decipher = crypto.createDecipheriv(ALGORITHM, getAesKey(), Buffer.from(ivHex, "hex"));
+    decipher.setAuthTag(Buffer.from(tagHex, "hex"));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(dataHex, "hex")),
+      decipher.final(),
+    ]);
+    return decrypted.toString("utf8");
+  } catch {
+    return "";
+  }
 }
 
 /**

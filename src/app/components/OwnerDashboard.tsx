@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Store,
   Scissors,
@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowLeft,
+  Tag,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { localTodayISO, localDateISO } from "../lib/api";
@@ -24,22 +25,31 @@ export function OwnerDashboard() {
     bookings,
     reviews,
     categories,
+    vouchers,
     updateSalonInfo,
     saveService,
     deleteService,
     saveBarber,
     deleteBarber,
+    createVoucher,
+    deleteVoucher,
+    cancelBooking,
     updateBookingStatus,
     replyToReview,
     setActiveView,
   } = useApp();
 
-  // Phân tách dữ liệu theo Salon của Owner (Mục 1.4 Báo cáo)
-  const ownerSalonId = currentUser?.salonId || 1;
-  const mySalon = salons.find((s) => s.id === ownerSalonId) || salons[0];
+  // Hỗ trợ Chủ Salon sở hữu nhiều cơ sở (hoặc Admin) chọn cơ sở cần quản lý
+  const ownedSalons =
+    currentUser?.role === "admin"
+      ? salons
+      : salons.filter((s) => s.ownerId === currentUser?.id || s.id === currentUser?.salonId);
+  const [selectedSalonId, setSelectedSalonId] = useState<number>(currentUser?.salonId || 1);
+  const mySalon =
+    ownedSalons.find((s) => s.id === selectedSalonId) || ownedSalons[0] || salons[0];
 
   const [tab, setTab] = useState<
-    "bookings" | "services" | "barbers" | "reviews" | "revenue" | "salon-info"
+    "bookings" | "services" | "barbers" | "vouchers" | "reviews" | "revenue" | "salon-info"
   >("bookings");
   const [bookingViewMode, setBookingViewMode] = useState<"list" | "timeline">("list");
   const [timelineDate, setTimelineDate] = useState<string>(localTodayISO());
@@ -55,7 +65,21 @@ export function OwnerDashboard() {
     open: mySalon?.open ?? true,
   });
 
-  // New Service state
+  useEffect(() => {
+    if (mySalon) {
+      setSalonForm({
+        name: mySalon.name || "",
+        address: mySalon.address || "",
+        phone: mySalon.phone || "",
+        openHours: mySalon.openHours || "08:00 - 20:30",
+        description: mySalon.description || "",
+        open: mySalon.open ?? true,
+      });
+    }
+  }, [mySalon?.id, mySalon?.name, mySalon?.address, mySalon?.phone, mySalon?.openHours, mySalon?.description, mySalon?.open]);
+
+  // Service state (thêm mới hoặc chỉnh sửa)
+  const [editingSvcId, setEditingSvcId] = useState<string | null>(null);
   const [svcForm, setSvcForm] = useState({
     name: "",
     price: 100000,
@@ -64,13 +88,26 @@ export function OwnerDashboard() {
     desc: "",
   });
 
-  // New Barber state
+  // Barber state (thêm mới hoặc chỉnh sửa)
+  const [editingBarberId, setEditingBarberId] = useState<string | null>(null);
   const [barberForm, setBarberForm] = useState({
     name: "",
     title: "Senior Barber · 5 năm",
     workStart: "08:00",
     workEnd: "20:00",
     dayOff: "Thứ Hai",
+  });
+
+  // Voucher state
+  const [voucherForm, setVoucherForm] = useState({
+    code: "",
+    title: "",
+    discountType: "percent" as "percent" | "fixed",
+    discountValue: 15,
+    maxDiscount: 50000,
+    minOrder: 100000,
+    maxUses: 50,
+    expiresAt: "2027-12-31",
   });
 
   // Reply state
@@ -85,9 +122,10 @@ export function OwnerDashboard() {
   }
 
   const myBookings = bookings.filter((b) => b.salonId === mySalon.id);
-  const myServices = services.filter((s) => s.salonId === mySalon.id || mySalon.id === 1);
+  const myServices = services.filter((s) => s.salonId === mySalon.id);
   const myBarbers = barbers.filter((b) => b.salonId === mySalon.id);
   const myReviews = reviews.filter((r) => r.salonId === mySalon.id && !r.hidden);
+  const myVouchers = vouchers.filter((v) => v.salonId === mySalon.id);
 
   const completedBookings = myBookings.filter((b) => b.status === "completed");
   const totalRevenue = completedBookings.reduce((sum, b) => sum + b.totalPrice, 0);
@@ -95,16 +133,20 @@ export function OwnerDashboard() {
     .filter((b) => b.status === "confirmed")
     .reduce((sum, b) => sum + b.totalPrice, 0);
 
-  const handleSaveSalon = (e: React.FormEvent) => {
+  const handleSaveSalon = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateSalonInfo(mySalon.id, salonForm);
-    setAlert({ type: "ok", text: "Đã cập nhật thông tin cơ sở Salon thành công!" });
+    const res = await updateSalonInfo(mySalon.id, salonForm);
+    setAlert({
+      type: res.ok ? "ok" : "err",
+      text: res.ok ? "Đã cập nhật thông tin cơ sở Salon thành công!" : res.error || "Cập nhật thất bại.",
+    });
   };
 
-  const handleAddService = (e: React.FormEvent) => {
+  const handleAddService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!svcForm.name.trim()) return;
-    saveService({
+    const res = await saveService({
+      ...(editingSvcId ? { id: editingSvcId } : {}),
       salonId: mySalon.id,
       name: svcForm.name,
       price: Number(svcForm.price),
@@ -113,8 +155,13 @@ export function OwnerDashboard() {
       desc: svcForm.desc || "Dịch vụ chăm sóc chuyên sâu tại salon.",
       active: true,
     });
+    if (!res.ok) {
+      setAlert({ type: "err", text: res.error || "Không thể lưu dịch vụ." });
+      return;
+    }
+    setEditingSvcId(null);
     setSvcForm({ name: "", price: 100000, duration: 45, categoryId: "cat-1", desc: "" });
-    setAlert({ type: "ok", text: "Đã thêm dịch vụ mới vào thực đơn của Salon!" });
+    setAlert({ type: "ok", text: editingSvcId ? "Đã cập nhật dịch vụ!" : "Đã thêm dịch vụ mới vào thực đơn của Salon!" });
   };
 
   const handleDeleteService = async (id: string) => {
@@ -126,10 +173,11 @@ export function OwnerDashboard() {
     }
   };
 
-  const handleAddBarber = (e: React.FormEvent) => {
+  const handleAddBarber = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!barberForm.name.trim()) return;
-    saveBarber({
+    const res = await saveBarber({
+      ...(editingBarberId ? { id: editingBarberId } : {}),
       salonId: mySalon.id,
       name: barberForm.name,
       title: barberForm.title,
@@ -138,6 +186,11 @@ export function OwnerDashboard() {
       daysOff: barberForm.dayOff ? [barberForm.dayOff] : [],
       active: true,
     });
+    if (!res.ok) {
+      setAlert({ type: "err", text: res.error || "Không thể lưu nhân viên." });
+      return;
+    }
+    setEditingBarberId(null);
     setBarberForm({
       name: "",
       title: "Senior Barber · 5 năm",
@@ -145,7 +198,31 @@ export function OwnerDashboard() {
       workEnd: "20:00",
       dayOff: "Thứ Hai",
     });
-    setAlert({ type: "ok", text: "Đã thêm nhân viên và cấu hình ca làm việc!" });
+    setAlert({ type: "ok", text: editingBarberId ? "Đã cập nhật thông tin nhân viên!" : "Đã thêm nhân viên và cấu hình ca làm việc!" });
+  };
+
+  const handleAddVoucher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voucherForm.code.trim()) return;
+    const res = await createVoucher({
+      ...voucherForm,
+      salonId: mySalon.id,
+    });
+    if (!res.ok) {
+      setAlert({ type: "err", text: res.error || "Không thể tạo mã giảm giá." });
+      return;
+    }
+    setVoucherForm({
+      code: "",
+      title: "",
+      discountType: "percent",
+      discountValue: 15,
+      maxDiscount: 50000,
+      minOrder: 100000,
+      maxUses: 50,
+      expiresAt: "2027-12-31",
+    });
+    setAlert({ type: "ok", text: "Đã phát hành mã giảm giá cho cơ sở!" });
   };
 
   return (
@@ -199,6 +276,35 @@ export function OwnerDashboard() {
               Quản lý Salon:{" "}
               <span style={{ color: "#C8923B", fontStyle: "italic" }}>{mySalon.name}</span>
             </h1>
+            {ownedSalons.length > 1 && (
+              <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 8 }}>
+                <span style={{ fontSize: 12, color: "#EDE8DE" }}>Chuyển cơ sở:</span>
+                <select
+                  value={mySalon.id}
+                  onChange={(e) => {
+                    setSelectedSalonId(Number(e.target.value));
+                    setEditingSvcId(null);
+                    setEditingBarberId(null);
+                  }}
+                  style={{
+                    padding: "6px 10px",
+                    borderRadius: 8,
+                    border: "1px solid rgba(200,146,59,0.4)",
+                    backgroundColor: "#1F1A17",
+                    color: "#F6F1E7",
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {ownedSalons.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      #{s.id} — {s.name} ({s.district})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           <button
@@ -257,6 +363,7 @@ export function OwnerDashboard() {
             { id: "bookings", label: `Xử lý Booking (${myBookings.length})`, icon: Calendar },
             { id: "services", label: `Quản lý Dịch vụ (${myServices.length})`, icon: Scissors },
             { id: "barbers", label: `Quản lý Nhân viên (${myBarbers.length})`, icon: Users },
+            { id: "vouchers", label: `Mã giảm giá (${myVouchers.length})`, icon: Tag },
             { id: "reviews", label: `Phản hồi Đánh giá (${myReviews.length})`, icon: MessageSquare },
             { id: "revenue", label: "Doanh thu & Thống kê", icon: TrendingUp },
             { id: "salon-info", label: "Thông tin cơ sở", icon: Store },
@@ -371,7 +478,7 @@ export function OwnerDashboard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {["08:00", "09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"].map(
+                    {["08:00", "09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00", "20:00"].map(
                       (hour) => (
                         <tr key={hour}>
                           <td
@@ -388,7 +495,7 @@ export function OwnerDashboard() {
                           </td>
                           {myBarbers.map((b) => {
                             const hNum = parseInt(hour.slice(0, 2), 10);
-                            const matched = myBookings.find(
+                            const matchedList = myBookings.filter(
                               (bk) =>
                                 bk.barberId === b.id &&
                                 bk.date === timelineDate &&
@@ -401,21 +508,26 @@ export function OwnerDashboard() {
                                 style={{
                                   padding: "8px 10px",
                                   border: "1px solid rgba(31,26,23,0.08)",
-                                  backgroundColor: matched
-                                    ? matched.status === "completed"
-                                      ? "rgba(110,139,116,0.18)"
-                                      : "rgba(200,146,59,0.2)"
-                                    : "#fff",
+                                  backgroundColor:
+                                    matchedList.length > 0
+                                      ? matchedList.every((m) => m.status === "completed")
+                                        ? "rgba(110,139,116,0.18)"
+                                        : "rgba(200,146,59,0.2)"
+                                      : "#fff",
                                 }}
                               >
-                                {matched ? (
-                                  <div>
-                                    <div style={{ fontWeight: 700, color: "#14110F" }}>
-                                      {matched.time} · {matched.customerName}
-                                    </div>
-                                    <div style={{ fontSize: 11, color: "#57504A" }}>
-                                      {matched.serviceNames} ({matched.status})
-                                    </div>
+                                {matchedList.length > 0 ? (
+                                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                    {matchedList.map((matched) => (
+                                      <div key={matched.id}>
+                                        <div style={{ fontWeight: 700, color: "#14110F" }}>
+                                          {matched.time} · {matched.customerName}
+                                        </div>
+                                        <div style={{ fontSize: 11, color: "#57504A" }}>
+                                          {matched.serviceNames} ({matched.status})
+                                        </div>
+                                      </div>
+                                    ))}
                                   </div>
                                 ) : (
                                   <span style={{ color: "rgba(138,129,120,0.45)", fontSize: 11 }}>Trống</span>
@@ -492,39 +604,42 @@ export function OwnerDashboard() {
                         Xác nhận lịch
                       </button>
                     )}
+                    {bk.status === "confirmed" && (
+                      <button
+                        onClick={() => updateBookingStatus(bk.id, "completed")}
+                        style={{
+                          padding: "8px 14px",
+                          borderRadius: 8,
+                          border: "none",
+                          backgroundColor: "#6E8B74",
+                          color: "#fff",
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Hoàn thành
+                      </button>
+                    )}
                     {(bk.status === "pending" || bk.status === "confirmed") && (
-                      <>
-                        <button
-                          onClick={() => updateBookingStatus(bk.id, "completed")}
-                          style={{
-                            padding: "8px 14px",
-                            borderRadius: 8,
-                            border: "none",
-                            backgroundColor: "#6E8B74",
-                            color: "#fff",
-                            fontSize: 12,
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Hoàn thành
-                        </button>
-                        <button
-                          onClick={() => updateBookingStatus(bk.id, "cancelled")}
-                          style={{
-                            padding: "8px 14px",
-                            borderRadius: 8,
-                            border: "1px solid rgba(181,72,58,0.4)",
-                            backgroundColor: "transparent",
-                            color: "#B5483A",
-                            fontSize: 12,
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          Hủy
-                        </button>
-                      </>
+                      <button
+                        onClick={async () => {
+                          const res = await cancelBooking(bk.id);
+                          setAlert({ type: res.ok ? "ok" : "err", text: res.message });
+                        }}
+                        style={{
+                          padding: "8px 14px",
+                          borderRadius: 8,
+                          border: "1px solid rgba(181,72,58,0.4)",
+                          backgroundColor: "transparent",
+                          color: "#B5483A",
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Hủy
+                      </button>
                     )}
                   </div>
                 </div>
@@ -551,7 +666,7 @@ export function OwnerDashboard() {
               }}
             >
               <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, margin: 0 }}>
-                Thêm dịch vụ mới
+                {editingSvcId ? "Chỉnh sửa dịch vụ" : "Thêm dịch vụ mới"}
               </h3>
               <input
                 type="text"
@@ -617,8 +732,26 @@ export function OwnerDashboard() {
                   cursor: "pointer",
                 }}
               >
-                <Plus size={16} /> Thêm dịch vụ
+                  <Plus size={16} /> {editingSvcId ? "Lưu cập nhật" : "Thêm dịch vụ"}
               </button>
+              {editingSvcId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingSvcId(null);
+                    setSvcForm({ name: "", price: 100000, duration: 45, categoryId: "cat-1", desc: "" });
+                  }}
+                  style={{
+                    padding: "9px",
+                    borderRadius: 8,
+                    border: "1px solid rgba(31,26,23,0.2)",
+                    background: "#fff",
+                    cursor: "pointer",
+                  }}
+                >
+                  Hủy chỉnh sửa
+                </button>
+              )}
             </form>
 
             <div
@@ -661,6 +794,29 @@ export function OwnerDashboard() {
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: 8 }}>
+                      <button
+                        onClick={() => {
+                          setEditingSvcId(svc.id);
+                          setSvcForm({
+                            name: svc.name,
+                            price: svc.price,
+                            duration: svc.duration,
+                            categoryId: svc.categoryId,
+                            desc: svc.desc,
+                          });
+                        }}
+                        style={{
+                          padding: "7px 12px",
+                          borderRadius: 8,
+                          border: "1px solid rgba(200,146,59,0.4)",
+                          background: "rgba(200,146,59,0.1)",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Sửa
+                      </button>
                       <button
                         onClick={() =>
                           saveService({
@@ -719,7 +875,7 @@ export function OwnerDashboard() {
               }}
             >
               <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, margin: 0 }}>
-                Thêm Nhân viên & Lịch làm việc
+                {editingBarberId ? "Chỉnh sửa Nhân viên & Ca làm" : "Thêm Nhân viên & Lịch làm việc"}
               </h3>
               <input
                 type="text"
@@ -764,7 +920,7 @@ export function OwnerDashboard() {
                   style={{ width: "100%", padding: "10px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", marginTop: 4 }}
                 >
                   <option value="">Không nghỉ cố định</option>
-                  {["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu"].map((d) => (
+                  {["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật"].map((d) => (
                     <option key={d} value={d}>
                       {d}
                     </option>
@@ -783,8 +939,32 @@ export function OwnerDashboard() {
                   cursor: "pointer",
                 }}
               >
-                + Lưu nhân viên
+                {editingBarberId ? "Lưu cập nhật" : "+ Lưu nhân viên"}
               </button>
+              {editingBarberId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBarberId(null);
+                    setBarberForm({
+                      name: "",
+                      title: "Senior Barber · 5 năm",
+                      workStart: "08:00",
+                      workEnd: "20:00",
+                      dayOff: "Thứ Hai",
+                    });
+                  }}
+                  style={{
+                    padding: "9px",
+                    borderRadius: 8,
+                    border: "1px solid rgba(31,26,23,0.2)",
+                    background: "#fff",
+                    cursor: "pointer",
+                  }}
+                >
+                  Hủy chỉnh sửa
+                </button>
+              )}
             </form>
 
             <div
@@ -820,25 +1000,205 @@ export function OwnerDashboard() {
                         {b.daysOff.length > 0 ? b.daysOff.join(", ") : "Làm cả tuần"}
                       </div>
                     </div>
-                    <button
-                      onClick={async () => {
-                        const res = await deleteBarber(b.id);
-                        if (!res.ok) setAlert({ type: "err", text: res.error || "Lỗi xóa" });
-                      }}
-                      style={{
-                        padding: "8px 12px",
-                        borderRadius: 8,
-                        border: "1px solid rgba(181,72,58,0.3)",
-                        background: "rgba(181,72,58,0.08)",
-                        color: "#B5483A",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button
+                        onClick={() => {
+                          setEditingBarberId(b.id);
+                          setBarberForm({
+                            name: b.name,
+                            title: b.title,
+                            workStart: b.workStart,
+                            workEnd: b.workEnd,
+                            dayOff: b.daysOff[0] || "",
+                          });
+                        }}
+                        style={{
+                          padding: "8px 12px",
+                          borderRadius: 8,
+                          border: "1px solid rgba(200,146,59,0.4)",
+                          background: "rgba(200,146,59,0.1)",
+                          fontSize: 12,
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Sửa
+                      </button>
+                      <button
+                        onClick={async () => {
+                          const res = await deleteBarber(b.id);
+                          if (!res.ok) setAlert({ type: "err", text: res.error || "Lỗi xóa" });
+                        }}
+                        style={{
+                          padding: "8px 12px",
+                          borderRadius: 8,
+                          border: "1px solid rgba(181,72,58,0.3)",
+                          background: "rgba(181,72,58,0.08)",
+                          color: "#B5483A",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: VOUCHERS */}
+        {tab === "vouchers" && (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1.6fr", gap: 24 }}>
+            <form
+              onSubmit={handleAddVoucher}
+              style={{
+                backgroundColor: "#FDFAF4",
+                borderRadius: 18,
+                border: "1px solid rgba(31,26,23,0.08)",
+                padding: 24,
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                height: "fit-content",
+              }}
+            >
+              <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, margin: 0 }}>
+                Tạo Mã giảm giá cho {mySalon.name}
+              </h3>
+              <input
+                type="text"
+                required
+                placeholder="Mã giảm giá (VD: SALON30K)"
+                value={voucherForm.code}
+                onChange={(e) => setVoucherForm({ ...voucherForm, code: e.target.value.toUpperCase() })}
+                style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)" }}
+              />
+              <input
+                type="text"
+                placeholder="Tiêu đề hiển thị"
+                value={voucherForm.title}
+                onChange={(e) => setVoucherForm({ ...voucherForm, title: e.target.value })}
+                style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)" }}
+              />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <select
+                  value={voucherForm.discountType}
+                  onChange={(e) =>
+                    setVoucherForm({ ...voucherForm, discountType: e.target.value as "percent" | "fixed" })
+                  }
+                  style={{ padding: "10px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)" }}
+                >
+                  <option value="percent">Giảm theo %</option>
+                  <option value="fixed">Giảm số tiền cố định (₫)</option>
+                </select>
+                <input
+                  type="number"
+                  required
+                  min={1}
+                  placeholder="Giá trị giảm"
+                  value={voucherForm.discountValue}
+                  onChange={(e) => setVoucherForm({ ...voucherForm, discountValue: Number(e.target.value) })}
+                  style={{ padding: "10px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)" }}
+                />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Đơn tối thiểu (₫)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={voucherForm.minOrder}
+                    onChange={(e) => setVoucherForm({ ...voucherForm, minOrder: Number(e.target.value) })}
+                    style={{ width: "100%", padding: "9px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 12, fontWeight: 600 }}>Ngày hết hạn</label>
+                  <input
+                    type="date"
+                    required
+                    value={voucherForm.expiresAt}
+                    onChange={(e) => setVoucherForm({ ...voucherForm, expiresAt: e.target.value })}
+                    style={{ width: "100%", padding: "9px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                style={{
+                  padding: "12px",
+                  borderRadius: 10,
+                  border: "none",
+                  backgroundColor: "#C8923B",
+                  color: "#14110F",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                + Phát hành Voucher
+              </button>
+            </form>
+
+            <div
+              style={{
+                backgroundColor: "#FDFAF4",
+                borderRadius: 18,
+                border: "1px solid rgba(31,26,23,0.08)",
+                padding: 24,
+              }}
+            >
+              <h3 style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, marginBottom: 16 }}>
+                Mã giảm giá riêng của {mySalon.name}
+              </h3>
+              {myVouchers.length === 0 ? (
+                <div style={{ fontSize: 13, color: "#8A8178" }}>
+                  Chưa có mã giảm giá riêng cho cơ sở này.
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {myVouchers.map((v) => (
+                    <div
+                      key={v.code}
+                      style={{
+                        padding: "14px 16px",
+                        borderRadius: 12,
+                        backgroundColor: "#fff",
+                        border: "1px solid rgba(31,26,23,0.08)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 15, color: "#14110F" }}>
+                          {v.code} — <span style={{ color: "#C8923B" }}>{v.title}</span>
+                        </div>
+                        <div style={{ fontSize: 12, color: "#8A8178", marginTop: 3 }}>
+                          Đã dùng: {v.usedCount}/{v.maxUses} · Hết hạn: {v.expiresAt}
+                        </div>
+                      </div>
+                      <button
+                        onClick={async () => {
+                          const res = await deleteVoucher(v.code);
+                          if (!res.ok) setAlert({ type: "err", text: res.error || "Không thể xóa mã." });
+                        }}
+                        style={{
+                          padding: "8px 12px",
+                          borderRadius: 8,
+                          border: "1px solid rgba(181,72,58,0.3)",
+                          background: "rgba(181,72,58,0.08)",
+                          color: "#B5483A",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -901,9 +1261,14 @@ export function OwnerDashboard() {
                       }}
                     />
                     <button
-                      onClick={() => {
-                        replyToReview(r.id, replyTexts[r.id] ?? "");
-                        setAlert({ type: "ok", text: "Đã đăng phản hồi công khai dưới đánh giá!" });
+                      onClick={async () => {
+                        const res = await replyToReview(r.id, replyTexts[r.id] ?? "");
+                        setAlert({
+                          type: res.ok ? "ok" : "err",
+                          text: res.ok
+                            ? "Đã đăng phản hồi công khai dưới đánh giá!"
+                            : res.error || "Không thể gửi phản hồi.",
+                        });
                       }}
                       style={{
                         padding: "9px 18px",

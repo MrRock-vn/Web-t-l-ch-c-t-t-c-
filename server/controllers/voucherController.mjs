@@ -1,6 +1,6 @@
 import { asyncHandler } from "../middleware/asyncHandler.mjs";
-import { badRequest, notFound, conflict } from "../utils/HttpError.mjs";
-import { Voucher } from "../models/index.mjs";
+import { badRequest, notFound, conflict, forbidden } from "../utils/HttpError.mjs";
+import { Voucher, Salon } from "../models/index.mjs";
 import { todayISO } from "../utils/date.mjs";
 
 /**
@@ -43,12 +43,17 @@ export async function computeVoucherDiscount({ code, salonId, subtotal }) {
 }
 
 /** GET /vouchers — Danh sách voucher đang hoạt động */
-export const getVouchers = asyncHandler(async (_req, res) => {
+export const getVouchers = asyncHandler(async (req, res) => {
   const today = todayISO();
-  const vouchers = await Voucher.find({
-    active: true,
-    expiresAt: { $gte: today },
-  }).sort({ createdAt: -1 });
+  const filter =
+    req.query.all === "1"
+      ? {}
+      : {
+          active: true,
+          expiresAt: { $gte: today },
+          $expr: { $lt: ["$usedCount", "$maxUses"] },
+        };
+  const vouchers = await Voucher.find(filter).sort({ createdAt: -1 });
   res.json({ vouchers });
 });
 
@@ -84,6 +89,16 @@ export const createVoucher = asyncHandler(async (req, res) => {
   const exists = await Voucher.findOne({ code: normalized });
   if (exists) throw conflict("Mã giảm giá này đã tồn tại.");
 
+  let targetSalonId = salonId !== undefined && salonId !== null && salonId !== "" ? Number(salonId) : null;
+  if (req.user.role === "owner") {
+    const requestedId = targetSalonId || req.user.salonId;
+    const owned = await Salon.findOne({ id: requestedId, ownerId: req.user.id });
+    if (!owned && req.user.salonId !== requestedId) {
+      throw forbidden("Bạn chỉ có thể tạo mã giảm giá cho cơ sở salon của mình.");
+    }
+    targetSalonId = requestedId;
+  }
+
   const voucher = await Voucher.create({
     code: normalized,
     title: title || `Ưu đãi ${normalized}`,
@@ -93,17 +108,29 @@ export const createVoucher = asyncHandler(async (req, res) => {
     minOrder: Number(minOrder) || 0,
     maxUses: Number(maxUses) || 100,
     expiresAt,
-    salonId: req.user.role === "owner" ? req.user.salonId : salonId ?? null,
+    salonId: targetSalonId,
     active: true,
   });
 
   res.status(201).json({ voucher });
 });
 
-/** DELETE /vouchers/:code — Admin vô hiệu hóa / xóa mã giảm giá */
+/** DELETE /vouchers/:code — Admin hoặc Owner (đúng cơ sở) xóa mã giảm giá */
 export const deleteVoucher = asyncHandler(async (req, res) => {
   const normalized = String(req.params.code || "").trim().toUpperCase();
-  const deleted = await Voucher.findOneAndDelete({ code: normalized });
-  if (!deleted) throw notFound("Không tìm thấy mã giảm giá.");
+  const voucher = await Voucher.findOne({ code: normalized });
+  if (!voucher) throw notFound("Không tìm thấy mã giảm giá.");
+
+  if (req.user.role === "owner") {
+    if (voucher.salonId === null) {
+      throw forbidden("Chỉ Quản trị viên mới được xóa mã giảm giá toàn nền tảng.");
+    }
+    const owned = await Salon.findOne({ id: voucher.salonId, ownerId: req.user.id });
+    if (!owned && req.user.salonId !== voucher.salonId) {
+      throw forbidden("Bạn không có quyền xóa mã giảm giá của salon khác.");
+    }
+  }
+
+  await Voucher.deleteOne({ _id: voucher._id });
   res.json({ message: `Đã xóa mã giảm giá ${normalized}.` });
 });

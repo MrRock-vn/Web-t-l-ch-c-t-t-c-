@@ -131,7 +131,7 @@ export function Navigation() {
         </button>
 
         {/* Desktop links */}
-        <div className="hidden md:flex" style={{ display: "flex", alignItems: "center", gap: 22, flex: 1 }}>
+        <div className="hidden md:flex" style={{ alignItems: "center", gap: 22, flex: 1 }}>
           {links.map((l) => (
             <button
               key={l.id}
@@ -228,7 +228,7 @@ export function Navigation() {
         </div>
 
         {/* Desktop CTA */}
-        <div className="hidden md:flex" style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0, position: "relative" }}>
+        <div className="hidden md:flex" style={{ alignItems: "center", gap: 10, flexShrink: 0, position: "relative" }}>
           {currentUser && (
             <div style={{ position: "relative" }}>
               <button
@@ -473,6 +473,65 @@ export function Navigation() {
           >
             Lịch hẹn của tôi ({bookings.length})
           </button>
+          {(currentUser?.role === "owner" || currentUser?.role === "admin") && (
+            <button
+              onClick={() => {
+                setMenuOpen(false);
+                setActiveView(activeView === "owner" ? "landing" : "owner");
+              }}
+              style={{
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                color: "#EDE8DE",
+                fontSize: 15,
+                fontWeight: 600,
+                textAlign: "left",
+                padding: "10px 0",
+              }}
+            >
+              Quản lý Chủ Salon
+            </button>
+          )}
+          {currentUser?.role === "admin" && (
+            <button
+              onClick={() => {
+                setMenuOpen(false);
+                setActiveView(activeView === "admin" ? "landing" : "admin");
+              }}
+              style={{
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                color: "#EDE8DE",
+                fontSize: 15,
+                fontWeight: 600,
+                textAlign: "left",
+                padding: "10px 0",
+              }}
+            >
+              Quản trị Hệ thống (Admin)
+            </button>
+          )}
+          {currentUser && unreadNotificationCount > 0 && (
+            <button
+              onClick={() => {
+                markAllNotificationsRead();
+              }}
+              style={{
+                background: "none",
+                border: "none",
+                cursor: "pointer",
+                color: "#C8923B",
+                fontSize: 13,
+                fontWeight: 600,
+                textAlign: "left",
+                padding: "8px 0",
+              }}
+            >
+              🔔 Bạn có {unreadNotificationCount} thông báo mới (bấm để đánh dấu đã đọc)
+            </button>
+          )}
           <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
             <button
               onClick={() => {

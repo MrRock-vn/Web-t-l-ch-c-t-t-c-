@@ -17,11 +17,11 @@ export async function requireAuth(req, _res, next) {
     const token = authHeader.split(" ")[1];
     const decoded = jwt.verify(token, env.JWT_SECRET);
 
-    if (decoded.jti && isTokenRevoked(decoded.jti)) {
+    if (decoded.jti && (await isTokenRevoked(decoded.jti))) {
       throw unauthorized("Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.");
     }
 
-    const user = await User.findOne({ id: decoded.userId }).select("+passwordHash");
+    const user = await User.findOne({ id: decoded.userId });
     if (!user) throw unauthorized("Người dùng không tồn tại.");
     if (user.status === "locked") throw forbidden("Tài khoản đã bị khóa.");
 
@@ -52,7 +52,12 @@ export async function optionalAuth(req, _res, next) {
     const token = authHeader.split(" ")[1];
     const decoded = jwt.verify(token, env.JWT_SECRET);
 
-    const user = await User.findOne({ id: decoded.userId }).select("+passwordHash");
+    if (decoded.jti && (await isTokenRevoked(decoded.jti))) {
+      req.user = null;
+      return next();
+    }
+
+    const user = await User.findOne({ id: decoded.userId });
     if (!user || user.status === "locked") {
       req.user = null;
       return next();

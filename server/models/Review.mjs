@@ -18,6 +18,7 @@ const reviewSchema = new mongoose.Schema(
     text: { type: String, required: true, minlength: [5, "Nội dung đánh giá tối thiểu 5 ký tự."], maxlength: 1000 },
     photoUrl: { type: String, default: "" },
     service: { type: String, default: "" },
+    barberId: { type: String, default: "", index: true },
     barber: { type: String, default: "" },
     avatar: { type: String, default: "" },
     salonId: { type: Number, required: true, index: true },

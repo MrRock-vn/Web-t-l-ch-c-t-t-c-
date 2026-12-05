@@ -1,10 +1,27 @@
 import { asyncHandler } from "../middleware/asyncHandler.mjs";
 import { badRequest, notFound, forbidden } from "../utils/HttpError.mjs";
-import { Booking, Service, Barber, Salon, Voucher, withBarberDateLock } from "../models/index.mjs";
+import { Booking, Service, Barber, Salon, Voucher, Payment, withBarberDateLock } from "../models/index.mjs";
 import { computeVoucherDiscount } from "./voucherController.mjs";
 import { pushNotification } from "./notificationController.mjs";
 import { todayISO, toMinutes, fromMinutes, vnDateTime } from "../utils/date.mjs";
 import { WEEKDAYS } from "../models/_shared.mjs";
+
+async function claimVoucherUsage(voucher) {
+  if (!voucher) return;
+  const claimed = await Voucher.findOneAndUpdate(
+    { _id: voucher._id, active: true, usedCount: { $lt: voucher.maxUses } },
+    { $inc: { usedCount: 1 } },
+    { new: true }
+  );
+  if (!claimed) {
+    throw badRequest(`Mã giảm giá "${voucher.code}" đã hết lượt sử dụng.`);
+  }
+}
+
+async function releaseVoucherUsage(code) {
+  if (!code) return;
+  await Voucher.updateOne({ code, usedCount: { $gt: 0 } }, { $inc: { usedCount: -1 } });
+}
 
 // Máy trạng thái hợp lệ cho lịch hẹn
 const ALLOWED_TRANSITIONS = {
@@ -213,32 +230,36 @@ export const createBooking = asyncHandler(async (req, res) => {
           exists = await Booking.findOne({ id: bookingId });
         }
 
-        return Booking.create({
-          id: bookingId,
-          customerId: req.user.id,
-          customerName,
-          customerPhone,
-          salonId: salon.id,
-          salonName: salon.name,
-          serviceIds: uniqueServiceIds,
-          serviceNames: services.map((s) => s.name).join(", "),
-          barberId: barber.id,
-          barberName: barber.name,
-          date,
-          time,
-          totalDuration,
-          totalPrice,
-          voucherCode: voucher?.code || "",
-          discountAmount,
-          paymentMethod: paymentMethod || "counter",
-          note: note || "",
-        });
+        await claimVoucherUsage(voucher);
+        try {
+          return await Booking.create({
+            id: bookingId,
+            customerId: req.user.id,
+            customerName,
+            customerPhone,
+            salonId: salon.id,
+            salonName: salon.name,
+            serviceIds: uniqueServiceIds,
+            serviceNames: services.map((s) => s.name).join(", "),
+            barberId: barber.id,
+            barberName: barber.name,
+            date,
+            time,
+            totalDuration,
+            totalPrice,
+            voucherCode: voucher?.code || "",
+            discountAmount,
+            paymentMethod: paymentMethod || "counter",
+            note: note || "",
+          });
+        } catch (err) {
+          if (voucher) await releaseVoucherUsage(voucher.code);
+          throw err;
+        }
       });
 
       if (created) {
-        if (voucher) {
-          await Voucher.updateOne({ _id: voucher._id }, { $inc: { usedCount: 1 } });
-        }
+        await Salon.updateOne({ id: salon.id }, { $inc: { booked: 1 } });
         await Promise.all([
           pushNotification({
             userId: salon.ownerId,
@@ -292,31 +313,35 @@ export const createBooking = asyncHandler(async (req, res) => {
       exists = await Booking.findOne({ id: bookingId });
     }
 
-    return Booking.create({
-      id: bookingId,
-      customerId: req.user.id,
-      customerName,
-      customerPhone,
-      salonId: salon.id,
-      salonName: salon.name,
-      serviceIds: uniqueServiceIds,
-      serviceNames: services.map((s) => s.name).join(", "),
-      barberId: chosenBarber.id,
-      barberName: chosenBarber.name,
-      date,
-      time,
-      totalDuration,
-      totalPrice,
-      voucherCode: voucher?.code || "",
-      discountAmount,
-      paymentMethod: paymentMethod || "counter",
-      note: note || "",
-    });
+    await claimVoucherUsage(voucher);
+    try {
+      return await Booking.create({
+        id: bookingId,
+        customerId: req.user.id,
+        customerName,
+        customerPhone,
+        salonId: salon.id,
+        salonName: salon.name,
+        serviceIds: uniqueServiceIds,
+        serviceNames: services.map((s) => s.name).join(", "),
+        barberId: chosenBarber.id,
+        barberName: chosenBarber.name,
+        date,
+        time,
+        totalDuration,
+        totalPrice,
+        voucherCode: voucher?.code || "",
+        discountAmount,
+        paymentMethod: paymentMethod || "counter",
+        note: note || "",
+      });
+    } catch (err) {
+      if (voucher) await releaseVoucherUsage(voucher.code);
+      throw err;
+    }
   });
 
-  if (voucher) {
-    await Voucher.updateOne({ _id: voucher._id }, { $inc: { usedCount: 1 } });
-  }
+  await Salon.updateOne({ id: salon.id }, { $inc: { booked: 1 } });
   await Promise.all([
     pushNotification({
       userId: salon.ownerId,
@@ -351,7 +376,17 @@ export const getMyBookings = asyncHandler(async (req, res) => {
     filter = { customerId: req.user.id };
   }
 
-  const bookings = await Booking.find(filter).sort({ createdAt: -1 });
+  if (req.query.limit) {
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 20));
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const [bookings, total] = await Promise.all([
+      Booking.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      Booking.countDocuments(filter),
+    ]);
+    return res.json({ bookings, total, page, limit });
+  }
+
+  const bookings = await Booking.find(filter).sort({ createdAt: -1 }).limit(500);
   res.json({ bookings });
 });
 
@@ -384,6 +419,21 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
     }
     if (booking.paymentStatus === "unpaid") {
       booking.paymentStatus = "paid";
+      await Payment.findOneAndUpdate(
+        { bookingId: booking.id, status: "paid" },
+        {
+          $setOnInsert: {
+            id: `PAY-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`,
+            bookingId: booking.id,
+            customerId: booking.customerId,
+            amount: booking.totalPrice,
+            method: booking.paymentMethod || "counter",
+            status: "paid",
+            paidAt: new Date(),
+          },
+        },
+        { upsert: true, new: true }
+      );
     }
   }
 
@@ -437,6 +487,11 @@ export const cancelBooking = asyncHandler(async (req, res) => {
   booking.status = "cancelled";
   await booking.save();
 
+  if (booking.voucherCode) {
+    await releaseVoucherUsage(booking.voucherCode);
+  }
+  await Salon.updateOne({ id: booking.salonId, booked: { $gt: 0 } }, { $inc: { booked: -1 } });
+
   const salon = await Salon.findOne({ id: booking.salonId });
   if (salon) {
     await pushNotification({
@@ -463,6 +518,12 @@ export const rescheduleBooking = asyncHandler(async (req, res) => {
 
   if (!["pending", "confirmed"].includes(booking.status)) {
     throw badRequest("Chỉ có thể đổi lịch cho các lịch hẹn đang chờ xác nhận hoặc đã xác nhận.");
+  }
+
+  // Áp dụng quy tắc trước 2 giờ trên lịch hẹn hiện tại (tránh lách luật đổi lịch sang ngày khác rồi hủy)
+  const currentDT = vnDateTime(booking.date, booking.time);
+  if (req.user.role !== "admin" && currentDT.getTime() - Date.now() < 2 * 60 * 60 * 1000) {
+    throw badRequest("Không thể đổi lịch hẹn trong vòng 2 giờ trước giờ hẹn hiện tại.");
   }
 
   const { date, time } = req.body;
@@ -512,6 +573,13 @@ export const rescheduleBooking = asyncHandler(async (req, res) => {
     booking.time = time;
     await booking.save();
     return booking;
+  });
+
+  await pushNotification({
+    userId: salon.ownerId,
+    title: `Khách đổi lịch hẹn ${updated.id}`,
+    message: `${updated.customerName} đã đổi lịch sang ${time} ngày ${date} (thợ ${barber.shortName || barber.name}).`,
+    type: "booking",
   });
 
   res.json({ booking: updated });

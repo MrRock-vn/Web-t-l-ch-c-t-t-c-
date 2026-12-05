@@ -4,7 +4,7 @@ const TOKEN_KEY = "barber_spa_jwt_token";
 
 export function getAuthToken(): string | null {
   try {
-    return sessionStorage.getItem(TOKEN_KEY);
+    return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
   } catch {
     return null;
   }
@@ -13,8 +13,10 @@ export function getAuthToken(): string | null {
 export function setAuthToken(token: string | null) {
   try {
     if (token) {
-      sessionStorage.setItem(TOKEN_KEY, token);
+      localStorage.setItem(TOKEN_KEY, token);
+      sessionStorage.removeItem(TOKEN_KEY);
     } else {
+      localStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(TOKEN_KEY);
     }
   } catch {
@@ -283,6 +285,10 @@ export const api = {
     }),
 
   // Admin
+  getOverview: () =>
+    apiRequest<{
+      overview: { totalUsers: number; totalSalons: number; totalBookings: number; totalRevenue: number };
+    }>("/api/admin/overview"),
   getUsers: () => apiRequest<{ users: any[] }>("/api/admin/users"),
   lockUser: (id: number, locked: boolean) =>
     apiRequest<{ user: any }>(`/api/admin/users/${id}/lock`, {
@@ -299,13 +305,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name, description }),
     }),
+  updateCategory: (id: string, name: string, description: string) =>
+    apiRequest<{ category: any }>(`/api/admin/categories/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ name, description }),
+    }),
   deleteCategory: (id: string) =>
     apiRequest<{ message: string }>(`/api/admin/categories/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
 
   // Vouchers
-  getVouchers: () => apiRequest<{ vouchers: any[] }>("/api/vouchers"),
+  getVouchers: (all?: boolean) =>
+    apiRequest<{ vouchers: any[] }>(all ? "/api/vouchers?all=1" : "/api/vouchers"),
   validateVoucher: (payload: { code: string; salonId: number; subtotal: number }) =>
     apiRequest<{ valid: boolean; voucher: any; discountAmount: number; finalPrice: number }>(
       "/api/vouchers/validate",
@@ -314,6 +326,15 @@ export const api = {
         body: JSON.stringify(payload),
       }
     ),
+  createVoucher: (payload: Record<string, unknown>) =>
+    apiRequest<{ voucher: any }>("/api/vouchers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteVoucher: (code: string) =>
+    apiRequest<{ message: string }>(`/api/vouchers/${encodeURIComponent(code)}`, {
+      method: "DELETE",
+    }),
 
   // Notifications
   getNotifications: () =>
