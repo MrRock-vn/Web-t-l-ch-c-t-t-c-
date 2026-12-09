@@ -336,14 +336,24 @@ async function discoverFlashModel(apiKey) {
 
 async function generateWithModel({ apiKey, model, payload }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const requestBody = /2\.5/.test(model)
+    ? {
+        ...payload,
+        generationConfig: {
+          ...payload.generationConfig,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      }
+    : payload;
+
   const res = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "x-goog-api-key": apiKey,
     },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(12000),
+    body: JSON.stringify(requestBody),
+    signal: AbortSignal.timeout(25000),
   });
 
   if (!res.ok) {
