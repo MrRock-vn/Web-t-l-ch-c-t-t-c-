@@ -13,6 +13,7 @@ import { CustomerBookingsModal } from "./components/CustomerBookingsModal";
 import { OwnerDashboard } from "./components/OwnerDashboard";
 import { AdminDashboard } from "./components/AdminDashboard";
 import { ToastContainer } from "./components/ToastContainer";
+import { AiAssistant } from "./components/AiAssistant";
 
 function MainContent() {
   const { activeView } = useApp();
@@ -48,6 +49,7 @@ function MainContent() {
       <SalonDetailModal />
       <CustomerBookingsModal />
       <ToastContainer />
+      <AiAssistant />
     </div>
   );
 }

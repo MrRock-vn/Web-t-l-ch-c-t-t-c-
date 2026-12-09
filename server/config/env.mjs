@@ -38,6 +38,8 @@ export const env = {
     ...(process.env.RENDER_EXTERNAL_URL ? [process.env.RENDER_EXTERNAL_URL.trim()] : []),
   ],
   DATA_ENCRYPTION_KEY: process.env.DATA_ENCRYPTION_KEY || "",
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
+  GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-2.5-flash",
 };
 
 // Fail-fast: từ chối khởi động nếu thiếu JWT_SECRET

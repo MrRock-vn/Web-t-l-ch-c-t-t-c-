@@ -33,3 +33,7 @@ services:
         value: "false"
       - key: ALLOWED_ORIGINS
         value: https://sonrise.id.vn,https://www.sonrise.id.vn
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash

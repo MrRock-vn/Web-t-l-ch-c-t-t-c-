@@ -24,6 +24,7 @@ import paymentRoutes from "./routes/paymentRoutes.mjs";
 import adminRoutes from "./routes/adminRoutes.mjs";
 import voucherRoutes from "./routes/voucherRoutes.mjs";
 import notificationRoutes from "./routes/notificationRoutes.mjs";
+import aiRoutes from "./routes/aiRoutes.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, "..", "dist");
@@ -82,6 +83,7 @@ app.use("/api", reviewRoutes);
 app.use("/api", paymentRoutes);
 app.use("/api", voucherRoutes);
 app.use("/api", notificationRoutes);
+app.use("/api", aiRoutes);
 app.use("/api/admin", adminRoutes);
 
 // 404 cho các route /api không khớp

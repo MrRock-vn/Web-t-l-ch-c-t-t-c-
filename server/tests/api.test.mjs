@@ -931,3 +931,37 @@ test("Extra 8: VNPay IPN URL trả đúng chuẩn RspCode (97, 01, 04, 00, 02 & 
   const failedPayDoc = await Payment.findOne({ vnpTxnRef: payFailInit.body.payment.vnpTxnRef });
   assert.equal(failedPayDoc.status, "failed");
 });
+
+// ============================================================================
+// Extra 9: Trợ lý AI tư vấn kiểu tóc & hỗ trợ khách hàng (/api/ai/chat)
+// ============================================================================
+test("Extra 9: /api/ai/chat validate đầu vào, tư vấn kiểu tóc, voucher DB và chính sách", async () => {
+  // 1. Thiếu nội dung tin nhắn -> 400
+  const emptyRes = await request(app).post("/api/ai/chat").send({ message: "   " });
+  assert.equal(emptyRes.status, 400);
+
+  // 2. Tư vấn kiểu tóc theo khuôn mặt tròn -> trả gợi ý + dịch vụ từ DB
+  const hairRes = await request(app)
+    .post("/api/ai/chat")
+    .send({ message: "Mặt tròn nên cắt kiểu tóc gì cho gọn?", salonId: 1 });
+  assert.equal(hairRes.status, 200);
+  assert.equal(hairRes.body.mode, "smart-fallback");
+  assert.match(hairRes.body.reply, /Side Part|Undercut|Mohican/i);
+  assert.ok(Array.isArray(hairRes.body.recommendations) && hairRes.body.recommendations.length > 0);
+  assert.equal(hairRes.body.recommendations[0].salonId, 1);
+
+  // 3. Tra cứu mã giảm giá từ DB thật
+  const voucherRes = await request(app)
+    .post("/api/ai/chat")
+    .send({ message: "Có mã giảm giá voucher nào đang dùng được không?" });
+  assert.equal(voucherRes.status, 200);
+  assert.match(voucherRes.body.reply, /BARBER|VIP|ưu đãi|giảm/i);
+
+  // 4. Hỏi chính sách hủy lịch & thanh toán VNPay
+  const policyRes = await request(app)
+    .post("/api/ai/chat")
+    .send({ message: "Chính sách hủy lịch và thanh toán VNPay như thế nào?" });
+  assert.equal(policyRes.status, 200);
+  assert.match(policyRes.body.reply, /2 tiếng/);
+  assert.match(policyRes.body.reply, /VNPay/);
+});

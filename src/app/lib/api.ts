@@ -345,4 +345,27 @@ export const api = {
     apiRequest<{ notification: any }>(`/api/notifications/${encodeURIComponent(id)}/read`, {
       method: "PATCH",
     }),
+
+  // AI Assistant
+  aiChat: (payload: {
+    message: string;
+    history?: Array<{ role: "user" | "assistant"; text: string }>;
+    salonId?: number;
+  }) =>
+    apiRequest<{
+      reply: string;
+      mode: "gemini" | "smart-fallback";
+      recommendations: Array<{
+        salonId: number;
+        salonName: string;
+        serviceId: string;
+        serviceName: string;
+        price: number;
+        duration: number;
+      }>;
+      quickReplies: string[];
+    }>("/api/ai/chat", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
