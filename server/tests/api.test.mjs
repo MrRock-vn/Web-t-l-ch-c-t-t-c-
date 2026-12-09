@@ -964,4 +964,12 @@ test("Extra 9: /api/ai/chat validate đầu vào, tư vấn kiểu tóc, voucher
   assert.equal(policyRes.status, 200);
   assert.match(policyRes.body.reply, /2 tiếng/);
   assert.match(policyRes.body.reply, /VNPay/);
+
+  // 5. Hỏi ngoài chủ đề cắt tóc (toán/lập trình/thời tiết) -> từ chối lịch sự, không gợi ý dịch vụ lạc đề
+  const offTopicRes = await request(app)
+    .post("/api/ai/chat")
+    .send({ message: "Viết code Python giải phương trình bậc 2 giúp tôi" });
+  assert.equal(offTopicRes.status, 200);
+  assert.match(offTopicRes.body.reply, /chỉ có thể hỗ trợ/i);
+  assert.deepEqual(offTopicRes.body.recommendations, []);
 });
