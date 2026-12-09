@@ -311,9 +311,61 @@ function buildSystemInstruction(catalog) {
   ].join("\n");
 }
 
-async function callGemini({ apiKey, model, message, history, catalog }) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+let cachedWorkingModel = "";
 
+async function discoverFlashModel(apiKey) {
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models", {
+    headers: { "x-goog-api-key": apiKey },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) return "";
+  const data = await res.json();
+  const models = Array.isArray(data?.models) ? data.models : [];
+  const supported = models.filter(
+    (m) =>
+      Array.isArray(m.supportedGenerationMethods) &&
+      m.supportedGenerationMethods.includes("generateContent") &&
+      typeof m.name === "string"
+  );
+  const pick =
+    supported.find((m) => /gemini-2\.5-flash|gemini-2\.0-flash/i.test(m.name)) ||
+    supported.find((m) => /gemini.*flash/i.test(m.name)) ||
+    supported[0];
+  return pick ? pick.name.replace(/^models\//, "") : "";
+}
+
+async function generateWithModel({ apiKey, model, payload }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": apiKey,
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(12000),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    const err = new Error(`Gemini HTTP ${res.status} (${model})${errText ? `: ${errText.slice(0, 160)}` : ""}`);
+    err.status = res.status;
+    throw err;
+  }
+
+  const data = await res.json();
+  const text = data?.candidates?.[0]?.content?.parts
+    ?.map((p) => p.text || "")
+    .join("")
+    .trim();
+
+  if (!text) {
+    throw new Error(`Gemini (${model}) trả về nội dung rỗng`);
+  }
+  return text;
+}
+
+async function callGemini({ apiKey, model, message, history, catalog }) {
   const contents = [];
   if (Array.isArray(history)) {
     for (const turn of history.slice(-6)) {
@@ -326,37 +378,47 @@ async function callGemini({ apiKey, model, message, history, catalog }) {
   }
   contents.push({ role: "user", parts: [{ text: message }] });
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": apiKey,
+  const payload = {
+    system_instruction: { parts: [{ text: buildSystemInstruction(catalog) }] },
+    contents,
+    generationConfig: {
+      temperature: 0.7,
+      maxOutputTokens: 450,
     },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: buildSystemInstruction(catalog) }] },
-      contents,
-      generationConfig: {
-        temperature: 0.7,
-        maxOutputTokens: 450,
-      },
-    }),
-    signal: AbortSignal.timeout(12000),
-  });
+  };
 
-  if (!res.ok) {
-    throw new Error(`Gemini HTTP ${res.status}`);
+  const candidates = [
+    ...new Set([
+      cachedWorkingModel,
+      model,
+      "gemini-2.5-flash",
+      "gemini-2.0-flash",
+      "gemini-2.5-flash-lite",
+      "gemini-flash-latest",
+    ].filter(Boolean)),
+  ];
+
+  let lastErr = null;
+  for (const candidate of candidates) {
+    try {
+      const text = await generateWithModel({ apiKey, model: candidate, payload });
+      cachedWorkingModel = candidate;
+      return text;
+    } catch (err) {
+      lastErr = err;
+      if (err.status !== 404) throw err;
+    }
   }
 
-  const data = await res.json();
-  const text = data?.candidates?.[0]?.content?.parts
-    ?.map((p) => p.text || "")
-    .join("")
-    .trim();
-
-  if (!text) {
-    throw new Error("Gemini trả về nội dung rỗng");
+  // Nếu mọi tên model định sẵn đều 404, tự dò danh sách model khả dụng từ API
+  const discovered = await discoverFlashModel(apiKey);
+  if (discovered && !candidates.includes(discovered)) {
+    const text = await generateWithModel({ apiKey, model: discovered, payload });
+    cachedWorkingModel = discovered;
+    return text;
   }
-  return text;
+
+  throw lastErr || new Error("Không tìm thấy model Gemini khả dụng");
 }
 
 export async function chatWithAi(req, res, next) {
