@@ -40,6 +40,9 @@ export const env = {
   DATA_ENCRYPTION_KEY: process.env.DATA_ENCRYPTION_KEY || "",
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
   GEMINI_MODEL: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+  BREVO_API_KEY: process.env.BREVO_API_KEY || "",
+  BREVO_SENDER_EMAIL: process.env.BREVO_SENDER_EMAIL || "",
+  BREVO_SENDER_NAME: process.env.BREVO_SENDER_NAME || "Barber Spa",
   RESEND_API_KEY: process.env.RESEND_API_KEY || "",
   MAIL_FROM: process.env.MAIL_FROM || "Barber Spa <onboarding@resend.dev>",
 };

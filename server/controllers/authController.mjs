@@ -199,6 +199,46 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     { upsert: true, new: true }
   );
 
+  const htmlContent =
+    `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e5dac9;border-radius:12px;background:#fdfaf4;color:#14110f">` +
+    `<h2 style="margin:0 0 12px;color:#9e6e24">Barber Spa — Đặt lại mật khẩu</h2>` +
+    `<p>Xin chào <strong>${user.name}</strong>,</p>` +
+    `<p>Mã OTP đặt lại mật khẩu của bạn là:</p>` +
+    `<div style="font-size:28px;font-weight:700;letter-spacing:6px;padding:12px 18px;background:#14110f;color:#c8923b;border-radius:8px;text-align:center;margin:16px 0">${otp}</div>` +
+    `<p style="font-size:13px;color:#6b5e52">Mã có hiệu lực trong <strong>10 phút</strong> (tối đa 5 lần nhập). Không chia sẻ mã này cho bất kỳ ai.</p>` +
+    `</div>`;
+
+  // 1. Ưu tiên Brevo HTTP API (cổng 443 — chạy ổn định trên Render Free, gửi được tới mọi Gmail)
+  const brevoKey = (process.env.BREVO_API_KEY || env.BREVO_API_KEY || "").trim();
+  const brevoSender = (process.env.BREVO_SENDER_EMAIL || env.BREVO_SENDER_EMAIL || "").trim();
+  const brevoSenderName = (process.env.BREVO_SENDER_NAME || env.BREVO_SENDER_NAME || "Barber Spa").trim();
+  if (brevoKey && brevoSender) {
+    try {
+      const brevoRes = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "api-key": brevoKey,
+        },
+        body: JSON.stringify({
+          sender: { name: brevoSenderName, email: brevoSender },
+          to: [{ email, name: user.name }],
+          subject: "Mã OTP đặt lại mật khẩu — Barber Spa",
+          htmlContent,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (brevoRes.ok) {
+        return res.json({ message: genericMsg, delivery: "email" });
+      }
+      const errBody = await brevoRes.text().catch(() => "");
+      console.warn(`[auth] Gửi email Brevo thất bại (HTTP ${brevoRes.status}): ${errBody.slice(0, 160)}`);
+    } catch (err) {
+      console.warn("[auth] Gửi email Brevo thất bại:", err.message);
+    }
+  }
+
+  // 2. Dự phòng Resend API nếu có cấu hình
   const resendKey = (process.env.RESEND_API_KEY || env.RESEND_API_KEY || "").trim();
   if (resendKey) {
     try {
@@ -212,7 +252,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
           from: env.MAIL_FROM,
           to: [email],
           subject: "Mã OTP đặt lại mật khẩu — Barber Spa",
-          html: `<p>Xin chào <strong>${user.name}</strong>,</p><p>Mã OTP đặt lại mật khẩu của bạn là: <strong style="font-size:20px;letter-spacing:3px">${otp}</strong></p><p>Mã có hiệu lực trong 10 phút. Không chia sẻ mã này cho bất kỳ ai.</p>`,
+          html: htmlContent,
         }),
         signal: AbortSignal.timeout(10000),
       });
@@ -224,7 +264,7 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     }
   }
 
-  // shortcut: trả demoOtp khi chưa cấu hình RESEND_API_KEY để demo trên Render; xóa khi gắn SMTP/Resend thật
+  // shortcut: trả demoOtp khi chưa cấu hình BREVO_API_KEY / RESEND_API_KEY để demo trên Render
   res.json({
     message: "Đã tạo mã OTP đặt lại mật khẩu (hiệu lực 10 phút).",
     delivery: "demo",
