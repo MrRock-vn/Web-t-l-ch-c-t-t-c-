@@ -14,7 +14,7 @@ const router = Router();
 router.get("/salons/:id/availability", optionalAuth, getAvailability);
 router.post("/bookings", requireAuth, createBooking);
 router.get("/bookings/mine", requireAuth, getMyBookings);
-router.patch("/bookings/:id/status", requireAuth, requireRole("owner", "admin"), updateBookingStatus);
+router.patch("/bookings/:id/status", requireAuth, requireRole("admin"), updateBookingStatus);
 router.post("/bookings/:id/cancel", requireAuth, cancelBooking);
 router.patch("/bookings/:id/reschedule", requireAuth, rescheduleBooking);
 

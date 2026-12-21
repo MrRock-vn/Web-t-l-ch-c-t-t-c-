@@ -24,17 +24,15 @@ export function AuthModal() {
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
 
-  // Register state
+  // Register state (chỉ đăng ký Khách hàng)
   const [regForm, setRegForm] = useState({
     name: "",
     email: "",
     phone: "",
     password: "",
-    role: "customer" as "customer" | "owner",
+    role: "customer" as const,
     address: "",
     birthDate: "",
-    salonName: "",
-    district: "Hoàn Kiếm",
   });
 
   // Profile state
@@ -179,7 +177,7 @@ export function AuthModal() {
                 textTransform: "uppercase",
               }}
             >
-              Barber Spa · Phân quyền 3 Vai trò
+              Barber Spa · Khách hàng & Quản lý
             </span>
             <h3
               style={{
@@ -318,7 +316,7 @@ export function AuthModal() {
                     required
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
-                    placeholder="khachhang@barberspa.vn | owner@barberspa.vn | admin@barberspa.vn"
+                    placeholder="khachhang@barberspa.vn | admin@barberspa.vn"
                     style={{
                       width: "100%",
                       padding: "11px 14px",
@@ -428,92 +426,45 @@ export function AuthModal() {
                 />
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div>
+                <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+                  Mật khẩu (tối thiểu 6 ký tự) *
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={regForm.password}
+                  onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                  placeholder="••••••"
+                  style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
+                />
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
                 <div>
                   <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                    Mật khẩu (tối thiểu 6 ký tự) *
+                    Địa chỉ
                   </label>
                   <input
-                    type="password"
-                    required
-                    value={regForm.password}
-                    onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
-                    placeholder="••••••"
+                    type="text"
+                    value={regForm.address}
+                    onChange={(e) => setRegForm({ ...regForm, address: e.target.value })}
+                    placeholder="Số nhà, đường, quận..."
                     style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
                   />
                 </div>
                 <div>
                   <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                    Vai trò đăng ký *
+                    Ngày sinh
                   </label>
-                  <select
-                    value={regForm.role}
-                    onChange={(e) => setRegForm({ ...regForm, role: e.target.value as "customer" | "owner" })}
+                  <input
+                    type="date"
+                    value={regForm.birthDate}
+                    onChange={(e) => setRegForm({ ...regForm, birthDate: e.target.value })}
                     style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
-                  >
-                    <option value="customer">Khách hàng (Đặt lịch)</option>
-                    <option value="owner">Chủ Salon (Đối tác)</option>
-                  </select>
+                  />
                 </div>
               </div>
-
-              {regForm.role === "customer" ? (
-                <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
-                  <div>
-                    <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                      Địa chỉ (Theo Biểu đồ lớp 2.16)
-                    </label>
-                    <input
-                      type="text"
-                      value={regForm.address}
-                      onChange={(e) => setRegForm({ ...regForm, address: e.target.value })}
-                      placeholder="Số nhà, đường, quận..."
-                      style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                      Ngày sinh
-                    </label>
-                    <input
-                      type="date"
-                      value={regForm.birthDate}
-                      onChange={(e) => setRegForm({ ...regForm, birthDate: e.target.value })}
-                      style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
-                  <div>
-                    <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                      Tên cơ sở Salon *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={regForm.salonName}
-                      onChange={(e) => setRegForm({ ...regForm, salonName: e.target.value })}
-                      placeholder="VD: Royal Barber Shop"
-                      style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                      Khu vực
-                    </label>
-                    <select
-                      value={regForm.district}
-                      onChange={(e) => setRegForm({ ...regForm, district: e.target.value })}
-                      style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
-                    >
-                      {["Hoàn Kiếm", "Đống Đa", "Cầu Giấy", "Hai Bà Trưng", "Tây Hồ", "Ba Đình"].map((d) => (
-                        <option key={d} value={d}>{d}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              )}
 
               <button
                 type="submit"

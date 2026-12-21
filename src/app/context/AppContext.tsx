@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { api, getAuthToken, setAuthToken } from "../lib/api";
 
-export type UserRole = "customer" | "owner" | "admin";
+export type UserRole = "customer" | "admin";
 
 export interface UserDoc {
   _id?: string;
@@ -211,8 +211,8 @@ interface AppContextType {
   setMyBookingsOpen: (open: boolean) => void;
   detailSalon: SalonDoc | null;
   setDetailSalon: (salon: SalonDoc | null) => void;
-  activeView: "landing" | "owner" | "admin";
-  setActiveView: (v: "landing" | "owner" | "admin") => void;
+  activeView: "landing" | "admin";
+  setActiveView: (v: "landing" | "admin") => void;
 
   // Global Toast Notifications
   toasts: ToastItem[];
@@ -226,11 +226,9 @@ interface AppContextType {
     email: string;
     phone: string;
     password: string;
-    role: "customer" | "owner";
+    role?: "customer";
     address?: string;
     birthDate?: string;
-    salonName?: string;
-    district?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   updateProfile: (payload: { name: string; phone: string; address: string; birthDate: string }) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
@@ -303,9 +301,8 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | null>(null);
 
-function viewFromPathname(pathname: string): "landing" | "owner" | "admin" {
-  if (pathname.startsWith("/admin")) return "admin";
-  if (pathname.startsWith("/owner")) return "owner";
+function viewFromPathname(pathname: string): "landing" | "admin" {
+  if (pathname.startsWith("/admin") || pathname.startsWith("/owner")) return "admin";
   return "landing";
 }
 
@@ -336,15 +333,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [authModalInitialTab, setAuthModalInitialTab] = useState<"login" | "register" | "profile">("login");
   const [myBookingsOpen, setMyBookingsOpen] = useState(false);
   const [detailSalon, setDetailSalonState] = useState<SalonDoc | null>(null);
-  const [activeView, setActiveViewState] = useState<"landing" | "owner" | "admin">(() =>
+  const [activeView, setActiveViewState] = useState<"landing" | "admin">(() =>
     typeof window !== "undefined" ? viewFromPathname(window.location.pathname) : "landing"
   );
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const setActiveView = useCallback((v: "landing" | "owner" | "admin") => {
+  const setActiveView = useCallback((v: "landing" | "admin") => {
     setActiveViewState(v);
     if (typeof window !== "undefined") {
-      const targetPath = v === "admin" ? "/admin" : v === "owner" ? "/owner" : "/";
+      const targetPath = v === "admin" ? "/admin" : "/";
       if (window.location.pathname !== targetPath) {
         window.history.pushState({}, "", targetPath);
       }
@@ -449,26 +446,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUnreadNotificationCount(notiRes.unreadCount || 0);
 
       if (user.role === "admin") {
-        const [usersRes, salonsRes, reviewsRes, vouchersRes] = await Promise.all([
+        const [usersRes, salonsRes, servicesRes, barbersRes, reviewsRes, vouchersRes] = await Promise.all([
           api.getUsers(),
           api.getSalons(),
+          api.getServices(),
+          api.getBarbers(),
           api.getReviews(),
           api.getVouchers(true).catch(() => ({ vouchers: [] })),
         ]);
         setUsers(usersRes.users || []);
         setSalons(salonsRes.salons || []);
-        setReviews(reviewsRes.reviews || []);
-        setVouchers(vouchersRes.vouchers || []);
-      } else if (user.role === "owner") {
-        const [salonsRes, servicesRes, barbersRes, vouchersRes] = await Promise.all([
-          api.getSalons(),
-          api.getServices(),
-          api.getBarbers(),
-          api.getVouchers(true).catch(() => ({ vouchers: [] })),
-        ]);
-        setSalons(salonsRes.salons || []);
         setServices(servicesRes.services || []);
         setBarbers(barbersRes.barbers || []);
+        setReviews(reviewsRes.reviews || []);
         setVouchers(vouchersRes.vouchers || []);
       }
     } catch {
@@ -530,8 +520,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const wanted = viewFromPathname(window.location.pathname);
           if (wanted === "admin" && user.role !== "admin") {
             setActiveView("landing");
-          } else if (wanted === "owner" && user.role !== "owner" && user.role !== "admin") {
-            setActiveView("landing");
           }
           loadPrivateData(user);
         })
@@ -555,8 +543,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const applyLoggedInUser = async (user: UserDoc, token: string) => {
     setAuthToken(token);
     setCurrentUser(user);
-    if (user.role === "owner") setActiveView("owner");
-    else if (user.role === "admin") setActiveView("admin");
+    if (user.role === "admin") setActiveView("admin");
     else setActiveView("landing");
     await loadPrivateData(user);
   };

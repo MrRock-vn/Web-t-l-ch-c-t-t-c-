@@ -24,15 +24,15 @@ router.get("/services", optionalAuth, getServices);
 router.get("/barbers", optionalAuth, getBarbers);
 router.get("/categories", getCategories);
 
-// ────────────────── OWNER / ADMIN ──────────────────
-router.put("/salons/:id", requireAuth, requireRole("owner", "admin"), requireSalonOwner, updateSalon);
+// ────────────────── QUẢN LÝ (ADMIN) ──────────────────
+router.put("/salons/:id", requireAuth, requireRole("admin"), requireSalonOwner, updateSalon);
 
-router.post("/services", requireAuth, requireRole("owner", "admin"), requireSalonOwner, createService);
-router.put("/services/:id", requireAuth, requireRole("owner", "admin"), updateService);
-router.delete("/services/:id", requireAuth, requireRole("owner", "admin"), deleteService);
+router.post("/services", requireAuth, requireRole("admin"), requireSalonOwner, createService);
+router.put("/services/:id", requireAuth, requireRole("admin"), updateService);
+router.delete("/services/:id", requireAuth, requireRole("admin"), deleteService);
 
-router.post("/barbers", requireAuth, requireRole("owner", "admin"), requireSalonOwner, createBarber);
-router.put("/barbers/:id", requireAuth, requireRole("owner", "admin"), updateBarber);
-router.delete("/barbers/:id", requireAuth, requireRole("owner", "admin"), deleteBarber);
+router.post("/barbers", requireAuth, requireRole("admin"), requireSalonOwner, createBarber);
+router.put("/barbers/:id", requireAuth, requireRole("admin"), updateBarber);
+router.delete("/barbers/:id", requireAuth, requireRole("admin"), deleteBarber);
 
 export default router;

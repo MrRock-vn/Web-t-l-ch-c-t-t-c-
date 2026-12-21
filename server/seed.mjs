@@ -33,36 +33,17 @@ const h = (plain) => bcrypt.hashSync(plain, 10);
 /*  SEED DATA                                                          */
 /* ================================================================== */
 
-// ── Users ──────────────────────────────────────────────────────────
+// ── Users (2 vai trò: Quản lý & Khách hàng) ────────────────────────
 const users = [
   {
     id: 1,
-    name: "Quản Trị Viên Hệ Thống",
+    name: "Quản Lý Hệ Thống Barber Spa",
     email: "admin@barberspa.vn",
     passwordHash: h("admin123"),
     phone: "0901000111",
     role: "admin",
-    title: "Trưởng ban Quản trị",
-    status: "active",
-  },
-  {
-    id: 2,
-    name: "Nguyễn Công Sơn (Chủ Barber 36)",
-    email: "owner@barberspa.vn",
-    passwordHash: h("owner123"),
-    phone: "0912363636",
-    role: "owner",
     salonId: 1,
-    status: "active",
-  },
-  {
-    id: 3,
-    name: "Nguyễn Văn Quang (Chủ GentsCut)",
-    email: "gentscut@barberspa.vn",
-    passwordHash: h("owner123"),
-    phone: "0912888999",
-    role: "owner",
-    salonId: 2,
+    title: "Quản lý Barber Spa",
     status: "active",
   },
   {
@@ -99,7 +80,7 @@ const salons = [
     photo:
       "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=600&h=380&fit=crop&auto=format",
     booked: 128,
-    ownerId: 2,
+    ownerId: 1,
   },
   {
     id: 2,
@@ -120,7 +101,7 @@ const salons = [
     photo:
       "https://images.unsplash.com/photo-1621605815971-fbc98d665033?w=600&h=380&fit=crop&auto=format",
     booked: 96,
-    ownerId: 3,
+    ownerId: 1,
   },
   {
     id: 3,
@@ -141,7 +122,7 @@ const salons = [
     photo:
       "https://images.unsplash.com/photo-1585747860715-2ba37e788b70?w=600&h=380&fit=crop&auto=format",
     booked: 215,
-    ownerId: 2,
+    ownerId: 1,
   },
   {
     id: 4,
@@ -162,7 +143,7 @@ const salons = [
     photo:
       "https://images.unsplash.com/photo-1599351431202-1e0f0137899a?w=600&h=380&fit=crop&auto=format",
     booked: 74,
-    ownerId: 3,
+    ownerId: 1,
   },
   {
     id: 5,
@@ -182,7 +163,7 @@ const salons = [
     openHours: "08:00 - 19:30",
     photo: "/images/salon-classic-hair.jpg",
     booked: 52,
-    ownerId: 2,
+    ownerId: 1,
   },
   {
     id: 6,
@@ -202,7 +183,7 @@ const salons = [
     openHours: "08:30 - 20:30",
     photo: "/images/salon-fade-sharp.jpg",
     booked: 161,
-    ownerId: 3,
+    ownerId: 1,
   },
 ];
 
@@ -515,7 +496,7 @@ const notifications = [
   },
   {
     id: "noti-seed-2",
-    userId: 2,
+    userId: 1,
     title: "Có lịch hẹn mới BS-10241",
     message: "Khách Hoàng Minh Tuấn vừa đặt lịch Cắt tóc, Cạo râu tại Barber 36 (đã thanh toán VNPay).",
     type: "booking",

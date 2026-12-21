@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Menu, X, Scissors, Calendar, User, Store, Shield, Bell, CheckCheck } from "lucide-react";
+import { Menu, X, Scissors, Calendar, User, Shield, Bell, CheckCheck } from "lucide-react";
 import { useApp } from "../context/AppContext";
 
 export function Navigation() {
@@ -179,30 +179,7 @@ export function Navigation() {
             Lịch hẹn ({bookings.length})
           </button>
 
-          {/* Chỉ hiển thị nút Dashboard khi tài khoản có đúng vai trò */}
-          {(currentUser?.role === "owner" || currentUser?.role === "admin") && (
-            <button
-              onClick={() => setActiveView(activeView === "owner" ? "landing" : "owner")}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                background: activeView === "owner" ? "#C8923B" : "transparent",
-                border: "1px solid rgba(200,146,59,0.3)",
-                borderRadius: 100,
-                padding: "5px 12px",
-                cursor: "pointer",
-                color: activeView === "owner" ? "#14110F" : "#EDE8DE",
-                fontFamily: "'Be Vietnam Pro', sans-serif",
-                fontSize: 12,
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-              }}
-            >
-              <Store size={12} /> Chủ Salon
-            </button>
-          )}
-
+          {/* Nút Quản lý duy nhất khi đăng nhập tài khoản Quản lý */}
           {currentUser?.role === "admin" && (
             <button
               onClick={() => setActiveView(activeView === "admin" ? "landing" : "admin")}
@@ -222,7 +199,7 @@ export function Navigation() {
                 whiteSpace: "nowrap",
               }}
             >
-              <Shield size={12} /> Admin
+              <Shield size={12} /> Quản lý
             </button>
           )}
         </div>
@@ -473,26 +450,6 @@ export function Navigation() {
           >
             Lịch hẹn của tôi ({bookings.length})
           </button>
-          {(currentUser?.role === "owner" || currentUser?.role === "admin") && (
-            <button
-              onClick={() => {
-                setMenuOpen(false);
-                setActiveView(activeView === "owner" ? "landing" : "owner");
-              }}
-              style={{
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                color: "#EDE8DE",
-                fontSize: 15,
-                fontWeight: 600,
-                textAlign: "left",
-                padding: "10px 0",
-              }}
-            >
-              Quản lý Chủ Salon
-            </button>
-          )}
           {currentUser?.role === "admin" && (
             <button
               onClick={() => {
@@ -510,7 +467,7 @@ export function Navigation() {
                 padding: "10px 0",
               }}
             >
-              Quản trị Hệ thống (Admin)
+              Trang Quản lý
             </button>
           )}
           {currentUser && unreadNotificationCount > 0 && (

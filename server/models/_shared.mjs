@@ -18,7 +18,7 @@ export function schemaOptions(extra = {}) {
   };
 }
 
-export const ROLES = ["customer", "owner", "admin"];
+export const ROLES = ["customer", "admin"];
 export const USER_STATUS = ["active", "locked"];
 export const SALON_STATUS = ["active", "hidden"];
 export const BOOKING_STATUS = ["pending", "confirmed", "completed", "cancelled"];

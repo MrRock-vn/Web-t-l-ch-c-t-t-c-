@@ -11,7 +11,7 @@ const router = Router();
 
 router.get("/vouchers", getVouchers);
 router.post("/vouchers/validate", validateVoucher);
-router.post("/vouchers", requireAuth, requireRole("admin", "owner"), createVoucher);
-router.delete("/vouchers/:code", requireAuth, requireRole("admin", "owner"), deleteVoucher);
+router.post("/vouchers", requireAuth, requireRole("admin"), createVoucher);
+router.delete("/vouchers/:code", requireAuth, requireRole("admin"), deleteVoucher);
 
 export default router;

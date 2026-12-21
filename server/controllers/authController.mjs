@@ -16,10 +16,10 @@ function signToken(userId) {
 
 /**
  * POST /register
- * Đăng ký tài khoản mới (customer hoặc owner).
+ * Đăng ký tài khoản Khách hàng mới (chỉ cho phép vai trò customer).
  */
 export const register = asyncHandler(async (req, res) => {
-  const { name, email, phone, password, role, address, birthDate, salonName, district } = req.body;
+  const { name, email, phone, password, role, address, birthDate } = req.body;
 
   if (typeof name !== "string" || typeof email !== "string" || typeof password !== "string") {
     throw badRequest("Họ tên, email và mật khẩu phải là chuỗi ký tự hợp lệ.");
@@ -31,11 +31,10 @@ export const register = asyncHandler(async (req, res) => {
     throw badRequest("Mật khẩu phải có độ dài từ 6 đến 128 ký tự.");
   }
 
-  // Chỉ cho phép customer hoặc owner, từ chối admin từ client
-  if (role && !["customer", "owner"].includes(role)) {
-    throw forbidden("Chỉ cho phép đăng ký vai trò khách hàng (customer) hoặc chủ salon (owner).");
+  // Chỉ cho phép đăng ký vai trò Khách hàng (customer), chặn tự đăng ký Quản lý/Admin từ client
+  if (role && role !== "customer") {
+    throw forbidden("Chỉ cho phép đăng ký tài khoản Khách hàng (customer).");
   }
-  const userRole = role === "owner" ? "owner" : "customer";
   const normalizedEmail = email.toLowerCase().trim();
 
   // Kiểm tra email đã tồn tại chưa
@@ -49,40 +48,16 @@ export const register = asyncHandler(async (req, res) => {
   const lastUser = await User.findOne().sort("-id");
   const newId = await nextSequence("users", lastUser?.id ?? 0);
 
-  // Tạo User trước để tránh để lại Salon mồ côi nếu User.create thất bại
   const user = await User.create({
     id: newId,
     name: name.trim(),
     email: normalizedEmail,
     passwordHash,
     phone: typeof phone === "string" ? phone.trim() : "",
-    role: userRole,
+    role: "customer",
     address: typeof address === "string" ? address.trim() : "",
     birthDate: typeof birthDate === "string" ? birthDate.trim() : "",
   });
-
-  // Nếu owner -> tạo Salon mới, nếu lỗi thì rollback xóa User vừa tạo
-  if (userRole === "owner") {
-    try {
-      const lastSalon = await Salon.findOne().sort("-id");
-      const salonId = await nextSequence("salons", lastSalon?.id ?? 0);
-
-      await Salon.create({
-        id: salonId,
-        name: (typeof salonName === "string" && salonName.trim()) || `Salon của ${name.trim()}`,
-        district: (typeof district === "string" && district.trim()) || "Hoàn Kiếm",
-        address: (typeof address === "string" && address.trim()) || "Hà Nội",
-        phone: typeof phone === "string" ? phone.trim() : "",
-        ownerId: newId,
-      });
-
-      user.salonId = salonId;
-      await user.save();
-    } catch (err) {
-      await User.deleteOne({ _id: user._id }).catch(() => {});
-      throw err;
-    }
-  }
 
   const token = signToken(user.id);
 
@@ -116,8 +91,10 @@ export const login = asyncHandler(async (req, res) => {
 
   const token = signToken(user.id);
 
-  // toJSON sẽ ẩn passwordHash
-  res.json({ user, token });
+  // toJSON sẽ ẩn passwordHash; quy đổi role owner cũ (nếu còn trong DB) sang admin
+  const userObj = user.toJSON();
+  if (userObj.role === "owner") userObj.role = "admin";
+  res.json({ user: userObj, token });
 });
 
 /**

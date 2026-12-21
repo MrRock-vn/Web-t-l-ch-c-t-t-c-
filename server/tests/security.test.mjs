@@ -11,19 +11,24 @@ import { resetRateLimiter, safeRedirectPath } from "../middleware/security.mjs";
 import { encryptSensitive, decryptSensitive, timingSafeHexEqual } from "../utils/crypto.mjs";
 
 let customerToken = "";
-let owner1Token = "";
+let customer2Token = "";
 
 test.before(async () => {
   await connectDB({ autoSeed: false });
   await seedDatabase();
   resetRateLimiter();
 
-  const [cRes, oRes] = await Promise.all([
+  const [cRes, c2Res] = await Promise.all([
     request(app).post("/api/auth/login").send({ email: "khachhang@barberspa.vn", password: "123456" }),
-    request(app).post("/api/auth/login").send({ email: "owner@barberspa.vn", password: "owner123" }),
+    request(app).post("/api/auth/register").send({
+      name: "Khách Hàng Hai",
+      email: "khachhang2@barberspa.vn",
+      phone: "0988777666",
+      password: "password123",
+    }),
   ]);
   customerToken = cRes.body.token;
-  owner1Token = oRes.body.token;
+  customer2Token = c2Res.body.token;
 });
 
 test.after(async () => {
@@ -98,12 +103,18 @@ test("OWASP #3 (Broken Auth & Session): Thu hồi JWT khi logout và Rate-limit 
 // OWASP #4: Insecure Direct Object References (IDOR)
 // ============================================================================
 test("OWASP #4 (IDOR): Chặn truy cập/sửa tài nguyên của người dùng hoặc salon khác", async () => {
-  // Chủ salon 1 không thể sửa salon 2
-  const res = await request(app)
+  // Khách hàng 2 không thể hủy lịch hẹn BS-10241 của Khách hàng 1
+  const cancelOther = await request(app)
+    .post("/api/bookings/BS-10241/cancel")
+    .set("Authorization", `Bearer ${customer2Token}`);
+  assert.equal(cancelOther.status, 403);
+
+  // Khách hàng không thể sửa thông tin salon của Quản lý
+  const editSalon = await request(app)
     .put("/api/salons/2")
-    .set("Authorization", `Bearer ${owner1Token}`)
+    .set("Authorization", `Bearer ${customerToken}`)
     .send({ name: "Hijacked" });
-  assert.equal(res.status, 403);
+  assert.equal(editSalon.status, 403);
 });
 
 // ============================================================================

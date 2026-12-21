@@ -10,8 +10,7 @@ import { Footer } from "./components/Footer";
 import { AuthModal } from "./components/AuthModal";
 import { SalonDetailModal } from "./components/SalonDetailModal";
 import { CustomerBookingsModal } from "./components/CustomerBookingsModal";
-import { OwnerDashboard } from "./components/OwnerDashboard";
-import { AdminDashboard } from "./components/AdminDashboard";
+import { ManagerDashboard } from "./components/ManagerDashboard";
 import { ToastContainer } from "./components/ToastContainer";
 import { AiAssistant } from "./components/AiAssistant";
 
@@ -39,8 +38,7 @@ function MainContent() {
         </>
       )}
 
-      {activeView === "owner" && <OwnerDashboard />}
-      {activeView === "admin" && <AdminDashboard />}
+      {activeView === "admin" && <ManagerDashboard />}
 
       <Footer />
 

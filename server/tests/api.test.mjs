@@ -42,8 +42,6 @@ function pickFutureWeekday(targetWeekday) {
 }
 
 let customerToken = "";
-let owner1Token = "";
-let owner2Token = "";
 let adminToken = "";
 let createdBookingId = "";
 
@@ -51,22 +49,16 @@ test.before(async () => {
   await connectDB({ autoSeed: false });
   await seedDatabase();
 
-  // Lấy token của các vai trò từ seed
-  const [custRes, own1Res, own2Res, admRes] = await Promise.all([
+  // Lấy token của 2 vai trò từ seed (Khách hàng & Quản lý)
+  const [custRes, admRes] = await Promise.all([
     request(app).post("/api/auth/login").send({ email: "khachhang@barberspa.vn", password: "123456" }),
-    request(app).post("/api/auth/login").send({ email: "owner@barberspa.vn", password: "owner123" }),
-    request(app).post("/api/auth/login").send({ email: "gentscut@barberspa.vn", password: "owner123" }),
     request(app).post("/api/auth/login").send({ email: "admin@barberspa.vn", password: "admin123" }),
   ]);
 
   assert.equal(custRes.status, 200);
-  assert.equal(own1Res.status, 200);
-  assert.equal(own2Res.status, 200);
   assert.equal(admRes.status, 200);
 
   customerToken = custRes.body.token;
-  owner1Token = own1Res.body.token;
-  owner2Token = own2Res.body.token;
   adminToken = admRes.body.token;
 });
 
@@ -461,10 +453,10 @@ test("TC07: Tạo đánh giá cho booking completed trong 30 ngày, phản hồi
     });
   assert.equal(dupRev.status, 409);
 
-  // 3. Chủ salon 1 phản hồi đánh giá
+  // 3. Quản lý phản hồi đánh giá
   const replyRes = await request(app)
     .post(`/api/reviews/${reviewId}/reply`)
-    .set("Authorization", `Bearer ${owner1Token}`)
+    .set("Authorization", `Bearer ${adminToken}`)
     .send({ reply: "Cảm ơn quý khách đã ủng hộ Barber 36!" });
   assert.equal(replyRes.status, 200);
   assert.equal(replyRes.body.review.ownerReply, "Cảm ơn quý khách đã ủng hộ Barber 36!");
@@ -476,13 +468,13 @@ test("TC07: Tạo đánh giá cho booking completed trong 30 ngày, phản hồi
 });
 
 // ============================================================================
-// TC08: Quy tắc quản trị Owner & Admin (xóa dịch vụ đang có lịch, xóa danh mục đang dùng, tự khóa mình)
+// TC08: Quy tắc quản trị (xóa dịch vụ đang có lịch, xóa danh mục đang dùng, tự khóa mình)
 // ============================================================================
-test("TC08: Ràng buộc quản trị Owner & Admin", async () => {
+test("TC08: Ràng buộc quản trị Quản lý (Admin)", async () => {
   // 1. Từ chối xóa dịch vụ đang có lịch confirmed/pending (cat-toc ở salon 1)
   const delSvc = await request(app)
     .delete("/api/services/cat-toc")
-    .set("Authorization", `Bearer ${owner1Token}`);
+    .set("Authorization", `Bearer ${adminToken}`);
   assert.equal(delSvc.status, 409);
 
   // 2. Từ chối xóa danh mục còn dịch vụ đang dùng (cat-1)
@@ -491,7 +483,7 @@ test("TC08: Ràng buộc quản trị Owner & Admin", async () => {
     .set("Authorization", `Bearer ${adminToken}`);
   assert.equal(delCat.status, 409);
 
-  // 3. Admin không thể tự khóa chính mình (id = 1)
+  // 3. Quản lý không thể tự khóa chính mình (id = 1)
   const selfLock = await request(app)
     .patch("/api/admin/users/1/lock")
     .set("Authorization", `Bearer ${adminToken}`)
@@ -500,25 +492,35 @@ test("TC08: Ràng buộc quản trị Owner & Admin", async () => {
 });
 
 // ============================================================================
-// Extra 3: Chủ Salon A sửa dữ liệu Salon B -> 403 Forbidden
+// Extra 3: Phân quyền 2 vai trò (Khách hàng bị chặn sửa Salon/Dịch vụ, Quản lý sửa được)
 // ============================================================================
-test("Extra 3: Chủ Salon A (owner1) không được sửa thông tin hoặc dịch vụ của Salon B (salon 2)", async () => {
+test("Extra 3: Khách hàng không được sửa Salon/Dịch vụ hoặc tự đăng ký Quản lý; Quản lý sửa được Salon", async () => {
   const editOtherSalon = await request(app)
     .put("/api/salons/2")
-    .set("Authorization", `Bearer ${owner1Token}`)
+    .set("Authorization", `Bearer ${customerToken}`)
     .send({ name: "Bị chiếm quyền" });
   assert.equal(editOtherSalon.status, 403);
 
   const editOtherService = await request(app)
     .put("/api/services/svc-2-1")
-    .set("Authorization", `Bearer ${owner1Token}`)
+    .set("Authorization", `Bearer ${customerToken}`)
     .send({ price: 1000 });
   assert.equal(editOtherService.status, 403);
 
-  // Owner 2 (chủ salon 2) sửa salon 2 -> 200 OK
+  // Chặn tự đăng ký vai trò owner/admin từ client
+  const regOwner = await request(app).post("/api/auth/register").send({
+    name: "Giả mạo quản lý",
+    email: "fake-owner@barberspa.vn",
+    phone: "0911222333",
+    password: "password123",
+    role: "owner",
+  });
+  assert.equal(regOwner.status, 403);
+
+  // Quản lý sửa thông tin salon 2 -> 200 OK
   const editOwnSalon = await request(app)
     .put("/api/salons/2")
-    .set("Authorization", `Bearer ${owner2Token}`)
+    .set("Authorization", `Bearer ${adminToken}`)
     .send({ phone: "02435559999" });
   assert.equal(editOwnSalon.status, 200);
   assert.equal(editOwnSalon.body.salon.phone, "02435559999");
@@ -566,21 +568,21 @@ test("Extra 5: Máy trạng thái lịch hẹn, chống tự nâng rating, race 
 
   const skipStep = await request(app)
     .patch(`/api/bookings/${id}/status`)
-    .set("Authorization", `Bearer ${owner1Token}`)
+    .set("Authorization", `Bearer ${adminToken}`)
     .send({ status: "completed" });
   assert.equal(skipStep.status, 400);
 
   // pending -> confirmed hợp lệ
   const confirmOk = await request(app)
     .patch(`/api/bookings/${id}/status`)
-    .set("Authorization", `Bearer ${owner1Token}`)
+    .set("Authorization", `Bearer ${adminToken}`)
     .send({ status: "confirmed" });
   assert.equal(confirmOk.status, 200);
 
   // confirmed -> completed cho lịch tương lai chưa diễn ra -> bị chặn 400
   const futureComplete = await request(app)
     .patch(`/api/bookings/${id}/status`)
-    .set("Authorization", `Bearer ${owner1Token}`)
+    .set("Authorization", `Bearer ${adminToken}`)
     .send({ status: "completed" });
   assert.equal(futureComplete.status, 400);
 
@@ -591,7 +593,7 @@ test("Extra 5: Máy trạng thái lịch hẹn, chống tự nâng rating, race 
 
   const revive = await request(app)
     .patch(`/api/bookings/${id}/status`)
-    .set("Authorization", `Bearer ${owner1Token}`)
+    .set("Authorization", `Bearer ${adminToken}`)
     .send({ status: "confirmed" });
   assert.equal(revive.status, 400);
 
@@ -605,7 +607,7 @@ test("Extra 5: Máy trạng thái lịch hẹn, chống tự nâng rating, race 
   const beforeBarber = await Barber.findOne({ id: "nam-phong" });
   const editBarber = await request(app)
     .put("/api/barbers/nam-phong")
-    .set("Authorization", `Bearer ${owner1Token}`)
+    .set("Authorization", `Bearer ${adminToken}`)
     .send({ rating: 5, verified: false, title: "Senior Stylist · 7 năm" });
   assert.equal(editBarber.status, 200);
   assert.equal(editBarber.body.barber.rating, beforeBarber.rating);
@@ -687,18 +689,18 @@ test("Extra 6: Áp dụng Voucher tính giảm giá ở server & tạo thông b�
   // 3. Kiểm tra thông báo chuông đã được sinh tự động cho Chủ Salon 1 và Khách hàng
   const ownerNoti = await request(app)
     .get("/api/notifications")
-    .set("Authorization", `Bearer ${owner1Token}`);
+    .set("Authorization", `Bearer ${adminToken}`);
   assert.equal(ownerNoti.status, 200);
   assert.ok(ownerNoti.body.unreadCount >= 1);
 
   const readAll = await request(app)
     .patch("/api/notifications/read-all")
-    .set("Authorization", `Bearer ${owner1Token}`);
+    .set("Authorization", `Bearer ${adminToken}`);
   assert.equal(readAll.status, 200);
 
   const afterRead = await request(app)
     .get("/api/notifications")
-    .set("Authorization", `Bearer ${owner1Token}`);
+    .set("Authorization", `Bearer ${adminToken}`);
   assert.equal(afterRead.body.unreadCount, 0);
 });
 

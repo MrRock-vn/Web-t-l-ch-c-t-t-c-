@@ -25,8 +25,10 @@ export async function requireAuth(req, _res, next) {
     if (!user) throw unauthorized("Người dùng không tồn tại.");
     if (user.status === "locked") throw forbidden("Tài khoản đã bị khóa.");
 
-    // Gắn user dạng plain object (không chứa passwordHash) và thông tin phiên JWT
-    req.user = user.toJSON();
+    // Gắn user dạng plain object (không chứa passwordHash); quy đổi role owner cũ (nếu còn trong DB) sang admin
+    const userObj = user.toJSON();
+    if (userObj.role === "owner") userObj.role = "admin";
+    req.user = userObj;
     req.auth = { jti: decoded.jti, exp: decoded.exp };
     next();
   } catch (err) {
@@ -63,7 +65,9 @@ export async function optionalAuth(req, _res, next) {
       return next();
     }
 
-    req.user = user.toJSON();
+    const userObj = user.toJSON();
+    if (userObj.role === "owner") userObj.role = "admin";
+    req.user = userObj;
     next();
   } catch {
     // Token không hợp lệ → bỏ qua, coi như chưa đăng nhập
