@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Star, MapPin, CheckCircle2, SlidersHorizontal, ChevronRight, Eye } from "lucide-react";
+import { Star, MapPin, CheckCircle2, SlidersHorizontal, ChevronRight, Eye, Navigation } from "lucide-react";
 import { useApp } from "../context/AppContext";
 
 const DISTRICTS = ["Tất cả", "Hoàn Kiếm", "Đống Đa", "Cầu Giấy", "Hai Bà Trưng", "Tây Hồ", "Ba Đình"];
@@ -513,6 +513,31 @@ export function Explore() {
                       </span>
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                          `${salon.name}, ${salon.address}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 4,
+                          backgroundColor: "transparent",
+                          color: "#1F1A17",
+                          fontFamily: "'Be Vietnam Pro', sans-serif",
+                          fontWeight: 600,
+                          fontSize: 12,
+                          border: "1px solid rgba(31,26,23,0.15)",
+                          borderRadius: 8,
+                          padding: "9px 10px",
+                          textDecoration: "none",
+                        }}
+                        title="Mở chỉ đường trên Google Maps"
+                      >
+                        <Navigation size={13} color="#C8923B" /> Chỉ đường
+                      </a>
                       <button
                         onClick={(e) => {
                           e.stopPropagation();

@@ -1,4 +1,4 @@
-import { X, Star, MapPin, Phone, Clock, CheckCircle2, User, Scissors } from "lucide-react";
+import { X, Star, MapPin, Phone, Clock, CheckCircle2, User, Scissors, Navigation } from "lucide-react";
 import { useApp } from "../context/AppContext";
 
 export function SalonDetailModal() {
@@ -154,6 +154,27 @@ export function SalonDetailModal() {
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <MapPin size={14} color="#C8923B" /> {detailSalon.address}
             </span>
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                `${detailSalon.name}, ${detailSalon.address}`
+              )}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                color: "#9E6E24",
+                fontWeight: 700,
+                textDecoration: "none",
+                backgroundColor: "rgba(200,146,59,0.12)",
+                border: "1px solid rgba(200,146,59,0.35)",
+                borderRadius: 999,
+                padding: "3px 10px",
+              }}
+            >
+              <Navigation size={12} /> Xem bản đồ / Chỉ đường
+            </a>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
               <Phone size={14} color="#C8923B" /> {detailSalon.phone}
             </span>

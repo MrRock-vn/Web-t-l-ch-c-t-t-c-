@@ -3,6 +3,7 @@ import { badRequest, notFound, forbidden } from "../utils/HttpError.mjs";
 import { Booking, Service, Barber, Salon, Voucher, Payment, withBarberDateLock } from "../models/index.mjs";
 import { computeVoucherDiscount } from "./voucherController.mjs";
 import { pushNotification } from "./notificationController.mjs";
+import { sendBookingConfirmationEmail } from "../utils/mailer.mjs";
 import { todayISO, toMinutes, fromMinutes, vnDateTime } from "../utils/date.mjs";
 import { WEEKDAYS } from "../models/_shared.mjs";
 
@@ -274,6 +275,13 @@ export const createBooking = asyncHandler(async (req, res) => {
             type: "booking",
           }),
         ]);
+        // Gửi email vé đặt lịch chạy ngầm (không chặn response)
+        sendBookingConfirmationEmail({
+          toEmail: req.user.email,
+          customerName,
+          booking: created,
+          salon,
+        }).catch(() => {});
         return res.status(201).json({ booking: created });
       }
     }
@@ -356,6 +364,14 @@ export const createBooking = asyncHandler(async (req, res) => {
       type: "booking",
     }),
   ]);
+
+  // Gửi email vé đặt lịch chạy ngầm (không chặn response)
+  sendBookingConfirmationEmail({
+    toEmail: req.user.email,
+    customerName,
+    booking,
+    salon,
+  }).catch(() => {});
 
   res.status(201).json({ booking });
 });
