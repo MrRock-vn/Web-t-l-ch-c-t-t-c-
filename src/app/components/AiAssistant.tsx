@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-import { Sparkles, X, Send, RotateCcw, CalendarCheck, Scissors, Loader2 } from "lucide-react";
+import { Sparkles, X, Send, RotateCcw, CalendarCheck, Scissors, Loader2, ImagePlus } from "lucide-react";
 import { api } from "../lib/api";
 import { useApp } from "../context/AppContext";
 
@@ -16,8 +16,40 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
+  imagePreview?: string;
   recommendations?: AiRecommendation[];
   quickReplies?: string[];
+}
+
+function compressFaceImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không đọc được tệp ảnh."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Tệp ảnh không hợp lệ."));
+      img.onload = () => {
+        const maxSide = 480;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Trình duyệt không hỗ trợ xử lý ảnh."));
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+        if (dataUrl.length > 82000) {
+          resolve(canvas.toDataURL("image/jpeg", 0.52));
+        } else {
+          resolve(dataUrl);
+        }
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 const INITIAL_MESSAGE: ChatMessage = {
@@ -66,11 +98,13 @@ export function AiAssistant() {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_MESSAGE]);
   const [input, setInput] = useState("");
+  const [pendingImage, setPendingImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [aiMode, setAiMode] = useState<"gemini" | "smart-fallback" | null>(null);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (open && listRef.current) {
@@ -91,14 +125,32 @@ export function AiAssistant() {
     };
   }, [open]);
 
+  const handlePickImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      showToast("error", "Chỉ hỗ trợ ảnh định dạng JPG, PNG hoặc WebP.");
+      return;
+    }
+    try {
+      const compressed = await compressFaceImage(file);
+      setPendingImage(compressed);
+    } catch (err: any) {
+      showToast("error", err?.message || "Không thể xử lý ảnh tải lên.");
+    }
+  };
+
   const sendMessage = async (rawText: string) => {
-    const text = rawText.trim();
+    const imageToSend = pendingImage;
+    const text = rawText.trim() || (imageToSend ? "Phân tích khuôn mặt trong ảnh và gợi ý kiểu tóc phù hợp cho mình." : "");
     if (!text || loading) return;
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: "user",
       text,
+      imagePreview: imageToSend || undefined,
     };
 
     const history = messages
@@ -108,6 +160,7 @@ export function AiAssistant() {
 
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
+    setPendingImage(null);
     setLoading(true);
 
     try {
@@ -115,6 +168,7 @@ export function AiAssistant() {
         message: text,
         history,
         salonId: selectedSalonIdForBooking || undefined,
+        ...(imageToSend ? { imageBase64: imageToSend } : {}),
       });
       setAiMode(res.mode);
       setMessages((prev) => [
@@ -334,6 +388,20 @@ export function AiAssistant() {
                       boxShadow: "0 2px 8px rgba(20, 17, 15, 0.05)",
                     }}
                   >
+                    {msg.imagePreview && (
+                      <img
+                        src={msg.imagePreview}
+                        alt="Ảnh khuôn mặt tải lên"
+                        style={{
+                          width: "100%",
+                          maxHeight: "180px",
+                          objectFit: "cover",
+                          borderRadius: "10px",
+                          marginBottom: "8px",
+                          display: "block",
+                        }}
+                      />
+                    )}
                     {renderFormattedText(msg.text)}
                   </div>
 
@@ -465,6 +533,49 @@ export function AiAssistant() {
             )}
           </div>
 
+          {/* Pending face photo preview */}
+          {pendingImage && (
+            <div
+              style={{
+                padding: "8px 12px 0",
+                backgroundColor: "#FDFAF4",
+                borderTop: "1px solid #E5DAC9",
+                display: "flex",
+                alignItems: "center",
+                gap: "10px",
+              }}
+            >
+              <img
+                src={pendingImage}
+                alt="Xem trước ảnh khuôn mặt"
+                style={{
+                  width: "44px",
+                  height: "44px",
+                  borderRadius: "8px",
+                  objectFit: "cover",
+                  border: "1px solid #C8923B",
+                }}
+              />
+              <div style={{ flex: 1, fontSize: "12px", color: "#5C4F43" }}>
+                Ảnh khuôn mặt sẵn sàng để AI phân tích
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingImage(null)}
+                aria-label="Gỡ ảnh"
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "#8A8178",
+                  cursor: "pointer",
+                  padding: "4px",
+                }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+          )}
+
           {/* Input bar */}
           <form
             onSubmit={(e) => {
@@ -474,18 +585,47 @@ export function AiAssistant() {
             style={{
               padding: "10px 12px",
               backgroundColor: "#FDFAF4",
-              borderTop: "1px solid #E5DAC9",
+              borderTop: pendingImage ? "none" : "1px solid #E5DAC9",
               display: "flex",
               alignItems: "center",
               gap: "8px",
             }}
           >
             <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handlePickImage}
+              style={{ display: "none" }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={loading}
+              title="Tải ảnh khuôn mặt để AI tư vấn kiểu tóc"
+              aria-label="Tải ảnh khuôn mặt"
+              style={{
+                width: "38px",
+                height: "38px",
+                borderRadius: "12px",
+                border: "1px solid #D7C6AE",
+                backgroundColor: pendingImage ? "rgba(200,146,59,0.18)" : "#FFFFFF",
+                color: "#9E6E24",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: loading ? "not-allowed" : "pointer",
+                flexShrink: 0,
+              }}
+            >
+              <ImagePlus size={17} />
+            </button>
+            <input
               ref={inputRef}
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Hỏi kiểu tóc, giá, mã giảm giá..."
+              placeholder={pendingImage ? "Thêm ghi chú (tùy chọn)..." : "Hỏi kiểu tóc hoặc tải ảnh mặt..."}
               maxLength={600}
               disabled={loading}
               aria-label="Nhập câu hỏi cho trợ lý AI"
@@ -502,19 +642,19 @@ export function AiAssistant() {
             />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              disabled={loading || (!input.trim() && !pendingImage)}
               aria-label="Gửi tin nhắn"
               style={{
                 width: "38px",
                 height: "38px",
                 borderRadius: "12px",
                 border: "none",
-                backgroundColor: loading || !input.trim() ? "#D7C6AE" : "#14110F",
+                backgroundColor: loading || (!input.trim() && !pendingImage) ? "#D7C6AE" : "#14110F",
                 color: "#F6F1E7",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                cursor: loading || !input.trim() ? "not-allowed" : "pointer",
+                cursor: loading || (!input.trim() && !pendingImage) ? "not-allowed" : "pointer",
                 flexShrink: 0,
               }}
             >

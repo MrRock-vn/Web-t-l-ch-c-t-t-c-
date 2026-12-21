@@ -32,6 +32,11 @@ router.post(
         min: 1,
         label: "Salon",
       },
+      imageBase64: {
+        type: "string",
+        maxLength: 85000,
+        label: "Ảnh khuôn mặt",
+      },
     },
   }),
   chatWithAi

@@ -4,6 +4,18 @@ import { Service } from "../models/Service.mjs";
 import { Barber } from "../models/Barber.mjs";
 import { Voucher } from "../models/Voucher.mjs";
 import { todayISO } from "../utils/date.mjs";
+import { badRequest } from "../utils/HttpError.mjs";
+
+const IMAGE_DATA_URL_RE = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/;
+
+function parseImageDataUrl(imageBase64) {
+  if (!imageBase64) return null;
+  const match = String(imageBase64).trim().match(IMAGE_DATA_URL_RE);
+  if (!match) {
+    throw badRequest("Ảnh tải lên phải là định dạng JPEG, PNG hoặc WebP hợp lệ.");
+  }
+  return { mimeType: match[1], data: match[2] };
+}
 
 const formatVnd = (n) => `${Number(n || 0).toLocaleString("vi-VN")}đ`;
 
@@ -416,7 +428,7 @@ async function generateWithModel({ apiKey, model, payload }) {
   return text;
 }
 
-async function callGemini({ apiKey, model, message, history, catalog }) {
+async function callGemini({ apiKey, model, message, history, catalog, image }) {
   const contents = [];
   if (Array.isArray(history)) {
     for (const turn of history.slice(-6)) {
@@ -427,7 +439,24 @@ async function callGemini({ apiKey, model, message, history, catalog }) {
       });
     }
   }
-  contents.push({ role: "user", parts: [{ text: message }] });
+
+  const userParts = [];
+  if (image) {
+    userParts.push({
+      inline_data: {
+        mime_type: image.mimeType,
+        data: image.data,
+      },
+    });
+    userParts.push({
+      text:
+        `${message}\n\n` +
+        "(Yêu cầu phân tích ảnh: Hãy nhận xét ngắn gọn dáng khuôn mặt — tròn/vuông/dài/trái xoan/kim cương — phần trán hoặc chất tóc nếu thấy rõ, rồi gợi ý 2–3 kiểu tóc phù hợp nhất cùng dịch vụ tại Barber Spa. Nếu ảnh KHÔNG phải khuôn mặt/tóc người, hãy từ chối lịch sự.)",
+    });
+  } else {
+    userParts.push({ text: message });
+  }
+  contents.push({ role: "user", parts: userParts });
 
   const payload = {
     system_instruction: { parts: [{ text: buildSystemInstruction(catalog) }] },
@@ -475,11 +504,12 @@ async function callGemini({ apiKey, model, message, history, catalog }) {
 
 export async function chatWithAi(req, res, next) {
   try {
-    const { message, history = [], salonId } = req.body;
+    const { message, history = [], salonId, imageBase64 } = req.body;
+    const image = parseImageDataUrl(imageBase64);
     const catalog = await loadLiveCatalog();
 
-    // Chặn cứng câu hỏi ngoài chủ đề cắt tóc / Barber Spa (không gọi Gemini, chống lạc đề)
-    if (!isOnBarberTopic(message, catalog)) {
+    // Chặn cứng câu hỏi ngoài chủ đề cắt tóc / Barber Spa (ảnh tư vấn khuôn mặt luôn hợp lệ)
+    if (!image && !isOnBarberTopic(message, catalog)) {
       return res.json({
         ...OFF_TOPIC_RESPONSE,
         mode: "smart-fallback",
@@ -492,7 +522,7 @@ export async function chatWithAi(req, res, next) {
 
     if (apiKey) {
       try {
-        const reply = await callGemini({ apiKey, model, message, history, catalog });
+        const reply = await callGemini({ apiKey, model, message, history, catalog, image });
         const recommendations = buildRecommendations(
           normalizeText(`${message} ${reply}`),
           catalog,
@@ -512,6 +542,22 @@ export async function chatWithAi(req, res, next) {
         // Fallback tự động để không bao giờ làm hỏng trải nghiệm khách/demo khi hết quota hoặc lỗi mạng
         console.warn("[ai] Gemini gọi thất bại, chuyển sang smart-fallback:", err.message);
       }
+    }
+
+    if (image) {
+      const recommendations = buildRecommendations("cat toc", catalog, salonId);
+      return res.json({
+        reply:
+          "Mình đã nhận ảnh của bạn, nhưng tính năng **phân tích khuôn mặt qua ảnh (Gemini Vision)** đang tạm bận hoặc chưa kết nối Gemini API.\n\n" +
+          "Bạn có thể cho mình biết nhanh **dáng mặt** (tròn, vuông, dài hay trái xoan) và **chất tóc** (mỏng, dày, xoăn) để mình gợi ý ngay kiểu tóc chuẩn nhé!",
+        mode: "smart-fallback",
+        recommendations: recommendations.slice(0, 2),
+        quickReplies: [
+          "Mặt tròn nên cắt kiểu gì?",
+          "Mặt vuông nên cắt kiểu gì?",
+          "Mặt dài trán cao cắt kiểu gì?",
+        ],
+      });
     }
 
     const fallback = buildSmartFallbackReply(message, catalog, salonId);

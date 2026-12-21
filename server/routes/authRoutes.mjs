@@ -1,5 +1,14 @@
 import { Router } from "express";
-import { register, login, getMe, updateProfile, changePassword, logout } from "../controllers/authController.mjs";
+import {
+  register,
+  login,
+  getMe,
+  updateProfile,
+  changePassword,
+  logout,
+  forgotPassword,
+  resetPassword,
+} from "../controllers/authController.mjs";
 import { requireAuth } from "../middleware/auth.mjs";
 import { validate } from "../middleware/validate.mjs";
 import { createRateLimiter, issueCsrfToken } from "../middleware/security.mjs";
@@ -34,9 +43,25 @@ const validateChangePassword = validate({
   },
 });
 
+const validateForgotPassword = validate({
+  body: {
+    email: { required: true, type: "string", maxLength: 150, label: "Email" },
+  },
+});
+
+const validateResetPassword = validate({
+  body: {
+    email: { required: true, type: "string", maxLength: 150, label: "Email" },
+    otp: { required: true, type: "string", pattern: /^\d{6}$/, label: "Mã OTP (6 chữ số)" },
+    newPassword: { required: true, type: "string", minLength: 6, maxLength: 128, label: "Mật khẩu mới" },
+  },
+});
+
 router.get("/csrf-token", issueCsrfToken);
 router.post("/register", authRateLimiter, validateRegister, register);
 router.post("/login", authRateLimiter, validateLogin, login);
+router.post("/forgot-password", authRateLimiter, validateForgotPassword, forgotPassword);
+router.post("/reset-password", authRateLimiter, validateResetPassword, resetPassword);
 router.post("/logout", requireAuth, logout);
 router.get("/me", requireAuth, getMe);
 router.put("/profile", requireAuth, updateProfile);

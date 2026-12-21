@@ -258,7 +258,7 @@ export function OwnerDashboard() {
                   letterSpacing: "0.08em",
                 }}
               >
-                Use Case 2.7 · Chủ Salon (Owner)
+                Quản lý cơ sở · Barber Spa
               </span>
               <span style={{ fontSize: 12, color: "#8A8178" }}>
                 Phân tách dữ liệu cơ sở: #{mySalon.id}

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { X, CheckCircle2, AlertCircle } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { api } from "../lib/api";
 
 export function AuthModal() {
   const {
@@ -16,9 +17,17 @@ export function AuthModal() {
     logout,
   } = useApp();
 
-  const [tab, setTab] = useState<"login" | "register" | "profile">("login");
+  const [tab, setTab] = useState<"login" | "register" | "profile" | "forgot">("login");
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+
+  // Forgot / Reset password state
+  const [forgotStep, setForgotStep] = useState<1 | 2>(1);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotOtp, setForgotOtp] = useState("");
+  const [forgotNewPw, setForgotNewPw] = useState("");
+  const [demoOtpHint, setDemoOtpHint] = useState("");
+  const [forgotBusy, setForgotBusy] = useState(false);
 
   // Login state (không điền sẵn tài khoản/mật khẩu khi đưa lên web công khai)
   const [loginEmail, setLoginEmail] = useState("");
@@ -90,6 +99,49 @@ export function AuthModal() {
     setTimeout(() => {
       setAuthModalOpen(false);
     }, 900);
+  };
+
+  const handleForgotRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSuccessMsg("");
+    setDemoOtpHint("");
+    setForgotBusy(true);
+    try {
+      const res = await api.forgotPassword(forgotEmail);
+      setSuccessMsg(res.message);
+      if (res.demoOtp) setDemoOtpHint(res.demoOtp);
+      setForgotStep(2);
+    } catch (err: any) {
+      setError(err?.message || "Không thể gửi mã OTP.");
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setSuccessMsg("");
+    if (forgotNewPw.length < 6) {
+      setError("Mật khẩu mới phải có ít nhất 6 ký tự.");
+      return;
+    }
+    setForgotBusy(true);
+    try {
+      const res = await api.resetPassword(forgotEmail, forgotOtp, forgotNewPw);
+      setSuccessMsg(res.message);
+      setLoginEmail(forgotEmail);
+      setForgotStep(1);
+      setForgotOtp("");
+      setForgotNewPw("");
+      setDemoOtpHint("");
+      setTab("login");
+    } catch (err: any) {
+      setError(err?.message || "Đặt lại mật khẩu thất bại.");
+    } finally {
+      setForgotBusy(false);
+    }
   };
 
   const handleProfileSave = async (e: React.FormEvent) => {
@@ -192,6 +244,8 @@ export function AuthModal() {
                 ? "Đăng nhập hệ thống"
                 : tab === "register"
                 ? "Đăng ký tài khoản"
+                : tab === "forgot"
+                ? "Khôi phục mật khẩu"
                 : "Hồ sơ cá nhân"}
             </h3>
           </div>
@@ -377,8 +431,173 @@ export function AuthModal() {
                 >
                   Đăng nhập
                 </button>
+                <div style={{ textAlign: "right", marginTop: -4 }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError("");
+                      setSuccessMsg("");
+                      setDemoOtpHint("");
+                      setForgotEmail(loginEmail);
+                      setForgotStep(1);
+                      setTab("forgot");
+                    }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "#9E6E24",
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      textDecoration: "underline",
+                    }}
+                  >
+                    Quên mật khẩu?
+                  </button>
+                </div>
               </form>
             </>
+          )}
+
+          {tab === "forgot" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {demoOtpHint && (
+                <div
+                  style={{
+                    backgroundColor: "rgba(200,146,59,0.14)",
+                    border: "1px dashed #C8923B",
+                    borderRadius: 10,
+                    padding: "10px 14px",
+                    fontSize: 13,
+                    color: "#1F1A17",
+                  }}
+                >
+                  Chế độ Demo (chưa gắn SMTP): Mã OTP của bạn là{" "}
+                  <strong style={{ letterSpacing: "2px", color: "#9E6E24" }}>{demoOtpHint}</strong>
+                </div>
+              )}
+
+              {forgotStep === 1 ? (
+                <form onSubmit={handleForgotRequest} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div>
+                    <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                      Nhập email tài khoản đã đăng ký *
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="khachhang@barberspa.vn"
+                      style={{
+                        width: "100%",
+                        padding: "11px 14px",
+                        borderRadius: 10,
+                        border: "1.5px solid rgba(31,26,23,0.15)",
+                        backgroundColor: "#fff",
+                        fontSize: 14,
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={forgotBusy}
+                    style={{
+                      backgroundColor: "#C8923B",
+                      color: "#14110F",
+                      fontWeight: 700,
+                      fontSize: 14,
+                      border: "none",
+                      borderRadius: 10,
+                      padding: "12px",
+                      cursor: forgotBusy ? "wait" : "pointer",
+                    }}
+                  >
+                    {forgotBusy ? "Đang gửi mã OTP..." : "Gửi mã OTP (6 chữ số)"}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleResetSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>
+                      Mã OTP (6 chữ số) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      value={forgotOtp}
+                      onChange={(e) => setForgotOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      placeholder="Nhập 6 chữ số OTP"
+                      style={{
+                        width: "100%",
+                        padding: "10px 12px",
+                        borderRadius: 8,
+                        border: "1px solid rgba(31,26,23,0.2)",
+                        letterSpacing: "3px",
+                        fontWeight: 700,
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: "block", fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>
+                      Mật khẩu mới (tối thiểu 6 ký tự) *
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={forgotNewPw}
+                      onChange={(e) => setForgotNewPw(e.target.value)}
+                      placeholder="••••••"
+                      style={{
+                        width: "100%",
+                        padding: "10px 12px",
+                        borderRadius: 8,
+                        border: "1px solid rgba(31,26,23,0.2)",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={forgotBusy}
+                    style={{
+                      backgroundColor: "#C8923B",
+                      color: "#14110F",
+                      fontWeight: 700,
+                      fontSize: 14,
+                      border: "none",
+                      borderRadius: 10,
+                      padding: "12px",
+                      cursor: forgotBusy ? "wait" : "pointer",
+                    }}
+                  >
+                    {forgotBusy ? "Đang cập nhật..." : "Xác nhận đặt lại mật khẩu"}
+                  </button>
+                </form>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError("");
+                  setSuccessMsg("");
+                  setTab("login");
+                }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "#8A8178",
+                  fontSize: 12.5,
+                  cursor: "pointer",
+                }}
+              >
+                ← Quay lại đăng nhập
+              </button>
+            </div>
           )}
 
           {tab === "register" && (

@@ -139,6 +139,19 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
+  forgotPassword: (email: string) =>
+    apiRequest<{ message: string; delivery?: "email" | "demo"; demoOtp?: string }>(
+      "/api/auth/forgot-password",
+      {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      }
+    ),
+  resetPassword: (email: string, otp: string, newPassword: string) =>
+    apiRequest<{ message: string }>("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ email, otp, newPassword }),
+    }),
 
   // Public catalog
   getSalons: (district?: string) =>
@@ -351,6 +364,7 @@ export const api = {
     message: string;
     history?: Array<{ role: "user" | "assistant"; text: string }>;
     salonId?: number;
+    imageBase64?: string;
   }) =>
     apiRequest<{
       reply: string;

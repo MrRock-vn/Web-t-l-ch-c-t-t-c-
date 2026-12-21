@@ -2,9 +2,10 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.mjs";
-import { User, Salon, nextSequence } from "../models/index.mjs";
+import { User, Salon, PasswordReset, nextSequence } from "../models/index.mjs";
 import { asyncHandler } from "../middleware/asyncHandler.mjs";
 import { revokeToken } from "../middleware/security.mjs";
+import { timingSafeHexEqual } from "../utils/crypto.mjs";
 import { badRequest, unauthorized, forbidden, conflict } from "../utils/HttpError.mjs";
 
 /** Tạo JWT token kèm jti (JWT ID) để hỗ trợ thu hồi phiên khi đăng xuất */
@@ -172,4 +173,103 @@ export const logout = asyncHandler(async (req, res) => {
     await revokeToken(req.auth.jti, req.auth.exp);
   }
   res.json({ message: "Đã đăng xuất và thu hồi phiên làm việc thành công." });
+});
+
+const hashOtp = (otp) => crypto.createHash("sha256").update(String(otp)).digest("hex");
+
+/**
+ * POST /forgot-password
+ * Sinh mã OTP 6 số (hiệu lực 10 phút), băm SHA-256 lưu DB và gửi email nếu có RESEND_API_KEY.
+ */
+export const forgotPassword = asyncHandler(async (req, res) => {
+  const email = String(req.body.email || "").toLowerCase().trim();
+  const genericMsg = "Nếu email tồn tại trong hệ thống, mã OTP đặt lại mật khẩu đã được gửi.";
+
+  const user = await User.findOne({ email });
+  if (!user || user.status === "locked") {
+    return res.json({ message: genericMsg, delivery: "email" });
+  }
+
+  const otp = String(crypto.randomInt(100000, 1000000));
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+  await PasswordReset.findOneAndUpdate(
+    { email },
+    { $set: { email, otpHash: hashOtp(otp), attempts: 0, expiresAt } },
+    { upsert: true, new: true }
+  );
+
+  const resendKey = (process.env.RESEND_API_KEY || env.RESEND_API_KEY || "").trim();
+  if (resendKey) {
+    try {
+      const mailRes = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${resendKey}`,
+        },
+        body: JSON.stringify({
+          from: env.MAIL_FROM,
+          to: [email],
+          subject: "Mã OTP đặt lại mật khẩu — Barber Spa",
+          html: `<p>Xin chào <strong>${user.name}</strong>,</p><p>Mã OTP đặt lại mật khẩu của bạn là: <strong style="font-size:20px;letter-spacing:3px">${otp}</strong></p><p>Mã có hiệu lực trong 10 phút. Không chia sẻ mã này cho bất kỳ ai.</p>`,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (mailRes.ok) {
+        return res.json({ message: genericMsg, delivery: "email" });
+      }
+    } catch (err) {
+      console.warn("[auth] Gửi email Resend thất bại:", err.message);
+    }
+  }
+
+  // shortcut: trả demoOtp khi chưa cấu hình RESEND_API_KEY để demo trên Render; xóa khi gắn SMTP/Resend thật
+  res.json({
+    message: "Đã tạo mã OTP đặt lại mật khẩu (hiệu lực 10 phút).",
+    delivery: "demo",
+    demoOtp: otp,
+  });
+});
+
+/**
+ * POST /reset-password
+ * Xác thực OTP 6 số (tối đa 5 lần thử, timing-safe) và cập nhật mật khẩu mới bằng bcrypt.
+ */
+export const resetPassword = asyncHandler(async (req, res) => {
+  const email = String(req.body.email || "").toLowerCase().trim();
+  const otp = String(req.body.otp || "").trim();
+  const newPassword = String(req.body.newPassword || "");
+
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    throw badRequest("Mật khẩu mới phải có độ dài từ 6 đến 128 ký tự.");
+  }
+
+  const record = await PasswordReset.findOne({ email });
+  if (!record || record.expiresAt.getTime() < Date.now()) {
+    throw badRequest("Mã OTP không tồn tại hoặc đã hết hạn. Vui lòng yêu cầu mã mới.");
+  }
+
+  if (record.attempts >= 5) {
+    await PasswordReset.deleteOne({ _id: record._id });
+    throw badRequest("Bạn đã nhập sai OTP quá 5 lần. Vui lòng yêu cầu mã OTP mới.");
+  }
+
+  const valid = timingSafeHexEqual(hashOtp(otp), record.otpHash);
+  if (!valid) {
+    record.attempts += 1;
+    await record.save();
+    throw badRequest(`Mã OTP không chính xác (còn ${Math.max(0, 5 - record.attempts)} lần thử).`);
+  }
+
+  const user = await User.findOne({ email }).select("+passwordHash");
+  if (!user || user.status === "locked") {
+    throw badRequest("Tài khoản không hợp lệ hoặc đang bị khóa.");
+  }
+
+  user.passwordHash = await bcrypt.hash(newPassword, env.BCRYPT_ROUNDS);
+  await user.save();
+  await PasswordReset.deleteOne({ _id: record._id });
+
+  res.json({ message: "Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới." });
 });

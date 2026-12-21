@@ -55,7 +55,7 @@ export function Footer() {
                   textTransform: "uppercase",
                 }}
               >
-                Dành cho chủ salon
+                Thành viên Barber Spa
               </span>
             </div>
             <h3
@@ -68,9 +68,9 @@ export function Footer() {
                 lineHeight: 1.25,
               }}
             >
-              Bạn có salon?{" "}
+              Đặt lịch nhanh hơn?{" "}
               <span style={{ color: "#C8923B", fontStyle: "italic" }}>
-                Đăng ký quản lý miễn phí.
+                Tạo tài khoản Khách hàng miễn phí.
               </span>
             </h3>
             <p
@@ -82,7 +82,7 @@ export function Footer() {
                 lineHeight: 1.65,
               }}
             >
-              Tiếp cận hàng nghìn khách hàng, quản lý lịch hẹn và đội ngũ trong một nền tảng. Không phí cài đặt, không ràng buộc hợp đồng.
+              Lưu lịch sử cắt tóc, nhận mã ưu đãi riêng, tích điểm thành viên và thanh toán VNPay chỉ trong 30 giây.
             </p>
           </div>
           <button

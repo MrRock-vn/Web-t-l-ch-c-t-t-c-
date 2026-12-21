@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { AppProvider, useApp } from "./context/AppContext";
 import { Navigation } from "./components/Navigation";
 import { Hero } from "./components/Hero";
@@ -10,9 +11,12 @@ import { Footer } from "./components/Footer";
 import { AuthModal } from "./components/AuthModal";
 import { SalonDetailModal } from "./components/SalonDetailModal";
 import { CustomerBookingsModal } from "./components/CustomerBookingsModal";
-import { ManagerDashboard } from "./components/ManagerDashboard";
 import { ToastContainer } from "./components/ToastContainer";
 import { AiAssistant } from "./components/AiAssistant";
+
+const ManagerDashboard = lazy(() =>
+  import("./components/ManagerDashboard").then((m) => ({ default: m.ManagerDashboard }))
+);
 
 function MainContent() {
   const { activeView } = useApp();
@@ -38,7 +42,17 @@ function MainContent() {
         </>
       )}
 
-      {activeView === "admin" && <ManagerDashboard />}
+      {activeView === "admin" && (
+        <Suspense
+          fallback={
+            <div style={{ padding: "140px 24px", textAlign: "center", color: "#8A8178" }}>
+              Đang tải trang Quản lý...
+            </div>
+          }
+        >
+          <ManagerDashboard />
+        </Suspense>
+      )}
 
       <Footer />
 

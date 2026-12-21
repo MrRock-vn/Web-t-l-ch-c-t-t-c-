@@ -974,4 +974,75 @@ test("Extra 9: /api/ai/chat validate đầu vào, tư vấn kiểu tóc, voucher
   assert.equal(offTopicRes.status, 200);
   assert.match(offTopicRes.body.reply, /chỉ có thể hỗ trợ/i);
   assert.deepEqual(offTopicRes.body.recommendations, []);
+
+  // 6. Tải ảnh khuôn mặt sai định dạng -> 400; ảnh base64 hợp lệ -> chấp nhận (fallback khi chưa có Gemini key)
+  const badImgRes = await request(app)
+    .post("/api/ai/chat")
+    .send({ message: "Phân tích ảnh", imageBase64: "data:text/html;base64,PGgxPkJhZDwvaDE+" });
+  assert.equal(badImgRes.status, 400);
+
+  const tinyPng =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=";
+  const goodImgRes = await request(app)
+    .post("/api/ai/chat")
+    .send({ message: "Phân tích khuôn mặt trong ảnh", imageBase64: tinyPng });
+  assert.equal(goodImgRes.status, 200);
+  assert.match(goodImgRes.body.reply, /Gemini Vision|dáng mặt/i);
+});
+
+// ============================================================================
+// Extra 10: Quên mật khẩu & Đặt lại mật khẩu bằng mã OTP 6 số
+// ============================================================================
+test("Extra 10: Luồng Quên mật khẩu -> OTP 6 số -> Sai OTP bị chặn -> Đặt lại & đăng nhập bằng mật khẩu mới", async () => {
+  const email = "otp-reset-test@barberspa.vn";
+  const regRes = await request(app).post("/api/auth/register").send({
+    name: "Khách Quên Mật Khẩu",
+    email,
+    phone: "0909123456",
+    password: "oldPassword123",
+  });
+  assert.equal(regRes.status, 201);
+
+  // 1. Yêu cầu mã OTP (chế độ demo không có RESEND_API_KEY)
+  const forgotRes = await request(app).post("/api/auth/forgot-password").send({ email });
+  assert.equal(forgotRes.status, 200);
+  assert.match(forgotRes.body.demoOtp, /^\d{6}$/);
+
+  // 2. Nhập sai OTP -> 400
+  const wrongOtp = forgotRes.body.demoOtp === "000000" ? "111111" : "000000";
+  const badReset = await request(app).post("/api/auth/reset-password").send({
+    email,
+    otp: wrongOtp,
+    newPassword: "newPassword456",
+  });
+  assert.equal(badReset.status, 400);
+
+  // 3. Nhập đúng OTP -> 200 & đăng nhập được bằng mật khẩu mới, mật khẩu cũ hết hiệu lực
+  const okReset = await request(app).post("/api/auth/reset-password").send({
+    email,
+    otp: forgotRes.body.demoOtp,
+    newPassword: "newPassword456",
+  });
+  assert.equal(okReset.status, 200);
+
+  const oldLogin = await request(app).post("/api/auth/login").send({
+    email,
+    password: "oldPassword123",
+  });
+  assert.equal(oldLogin.status, 401);
+
+  const newLogin = await request(app).post("/api/auth/login").send({
+    email,
+    password: "newPassword456",
+  });
+  assert.equal(newLogin.status, 200);
+  assert.ok(newLogin.body.token);
+
+  // 4. Dùng lại OTP đã sử dụng -> 400 (single-use)
+  const replayReset = await request(app).post("/api/auth/reset-password").send({
+    email,
+    otp: forgotRes.body.demoOtp,
+    newPassword: "anotherPassword789",
+  });
+  assert.equal(replayReset.status, 400);
 });
