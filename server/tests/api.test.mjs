@@ -1051,11 +1051,11 @@ test("Extra 10: Luồng Quên mật khẩu -> OTP 6 số -> Sai OTP bị chặn 
 // Extra 11: 2FA Email OTP + Captcha HMAC-SHA256 + Check-in nhanh tại quầy
 // ============================================================================
 test("Extra 11: Captcha HMAC chống bot, Bật/xác thực 2FA khi đăng nhập & Check-in lịch hẹn tại quầy", async () => {
-  // 1. Captcha: lấy câu hỏi HMAC, sai đáp án -> 400, đúng đáp án -> 201
+  // 1. Captcha ghép mảnh trượt (Slider Puzzle): sai vị trí -> 400, kéo khớp (±7px) -> 201
   const capRes = await request(app).get("/api/auth/captcha");
   assert.equal(capRes.status, 200);
-  assert.ok(capRes.body.question && capRes.body.captchaToken);
-  const [a, b] = capRes.body.question.match(/\d+/g).map(Number);
+  assert.equal(capRes.body.type, "slider");
+  assert.ok(typeof capRes.body.targetX === "number" && capRes.body.captchaToken);
 
   const badCap = await request(app).post("/api/auth/register").send({
     name: "Bot Test",
@@ -1063,7 +1063,7 @@ test("Extra 11: Captcha HMAC chống bot, Bật/xác thực 2FA khi đăng nhậ
     phone: "0912345678",
     password: "password123",
     captchaToken: capRes.body.captchaToken,
-    captchaAnswer: String(a + b + 99),
+    captchaAnswer: String(capRes.body.targetX + 45),
   });
   assert.equal(badCap.status, 400);
 
@@ -1074,7 +1074,7 @@ test("Extra 11: Captcha HMAC chống bot, Bật/xác thực 2FA khi đăng nhậ
     phone: "0912345678",
     password: "password123",
     captchaToken: capRes.body.captchaToken,
-    captchaAnswer: String(a + b),
+    captchaAnswer: String(capRes.body.targetX + 3),
   });
   assert.equal(goodCap.status, 201);
   const user2faToken = goodCap.body.token;

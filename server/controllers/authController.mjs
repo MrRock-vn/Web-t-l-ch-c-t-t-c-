@@ -26,28 +26,48 @@ function verifyCaptchaToken(token, answer) {
   if (typeof token !== "string") return false;
   const parts = token.split(".");
   if (parts.length !== 3) return false;
-  const [expectedAns, expStr, sig] = parts;
+  const [expectedStr, expStr, sig] = parts;
   const expMs = Number(expStr);
-  if (!Number.isFinite(expMs) || Date.now() > expMs) return false;
+  const expectedX = Number(expectedStr);
+  const actualX = Number(answer);
+  if (
+    !Number.isFinite(expMs) ||
+    Date.now() > expMs ||
+    !Number.isFinite(expectedX) ||
+    !Number.isFinite(actualX)
+  ) {
+    return false;
+  }
   const expectedSig = crypto
     .createHmac("sha256", env.JWT_SECRET)
-    .update(`${expectedAns}.${expStr}`)
+    .update(`${expectedStr}.${expStr}`)
     .digest("hex");
   if (!timingSafeHexEqual(sig, expectedSig)) return false;
-  return String(answer ?? "").trim() === expectedAns;
+  // Cho phép sai số kéo thả ±7px để người dùng thật thao tác mượt mà
+  return Math.abs(actualX - expectedX) <= 7;
 }
 
 /**
  * GET /captcha
- * Sinh bài toán Captcha nhẹ có chữ ký HMAC-SHA256 chống bot đăng ký hàng loạt.
+ * Sinh bài toán Captcha ghép mảnh trượt (Slider Puzzle) có chữ ký HMAC-SHA256 chống bot.
  */
 export const getCaptcha = asyncHandler(async (_req, res) => {
-  const a = crypto.randomInt(2, 16);
-  const b = crypto.randomInt(2, 15);
+  const width = 300;
+  const height = 120;
+  const pieceSize = 42;
+  const targetX = crypto.randomInt(110, width - pieceSize - 18);
+  const targetY = crypto.randomInt(18, height - pieceSize - 18);
+  const seed = crypto.randomInt(1, 10000);
   const expMs = Date.now() + 5 * 60 * 1000;
   res.json({
-    question: `${a} + ${b} = ?`,
-    captchaToken: signCaptchaToken(a + b, expMs),
+    type: "slider",
+    width,
+    height,
+    pieceSize,
+    targetX,
+    targetY,
+    seed,
+    captchaToken: signCaptchaToken(targetX, expMs),
   });
 });
 

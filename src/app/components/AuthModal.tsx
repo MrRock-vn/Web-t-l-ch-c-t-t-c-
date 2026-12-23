@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
-import { X, CheckCircle2, AlertCircle, ShieldCheck, RefreshCw } from "lucide-react";
+import { X, CheckCircle2, AlertCircle, ShieldCheck } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
+import { SliderCaptcha, type SliderCaptchaData } from "./SliderCaptcha";
 
 export function AuthModal() {
   const {
@@ -29,20 +30,17 @@ export function AuthModal() {
   const [twoFaDemoHint, setTwoFaDemoHint] = useState("");
   const [twoFaBusy, setTwoFaBusy] = useState(false);
 
-  // Registration Captcha state (HMAC-SHA256 verified by server)
-  const [captchaQuestion, setCaptchaQuestion] = useState("");
-  const [captchaToken, setCaptchaToken] = useState("");
-  const [captchaAnswer, setCaptchaAnswer] = useState("");
+  // Registration Slider Puzzle Captcha state (HMAC-SHA256 verified by server)
+  const [captchaData, setCaptchaData] = useState<SliderCaptchaData | null>(null);
+  const [captchaSliderX, setCaptchaSliderX] = useState<number>(12);
 
   const loadCaptcha = useCallback(async () => {
     try {
       const res = await api.getCaptcha();
-      setCaptchaQuestion(res.question);
-      setCaptchaToken(res.captchaToken);
-      setCaptchaAnswer("");
+      setCaptchaData(res);
+      setCaptchaSliderX(12);
     } catch {
-      setCaptchaQuestion("");
-      setCaptchaToken("");
+      setCaptchaData(null);
     }
   }, []);
 
@@ -147,8 +145,8 @@ export function AuthModal() {
     setError("");
     const res = await register({
       ...regForm,
-      captchaToken,
-      captchaAnswer,
+      captchaToken: captchaData?.captchaToken || "",
+      captchaAnswer: String(captchaSliderX),
     });
     if (!res.ok) {
       setError(res.error || "Đăng ký thất bại");
@@ -834,76 +832,13 @@ export function AuthModal() {
                 </div>
               </div>
 
-              {/* Server-signed HMAC Captcha */}
-              <div
-                style={{
-                  backgroundColor: "rgba(200,146,59,0.08)",
-                  border: "1px solid rgba(200,146,59,0.28)",
-                  borderRadius: 10,
-                  padding: "10px 12px",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 10,
-                }}
-              >
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 11.5, fontWeight: 700, color: "#9E6E24", marginBottom: 4 }}>
-                    Xác thực chống Bot (Captcha) *
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span
-                      style={{
-                        backgroundColor: "#14110F",
-                        color: "#C8923B",
-                        fontWeight: 800,
-                        fontSize: 14,
-                        padding: "6px 12px",
-                        borderRadius: 8,
-                        letterSpacing: "1px",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {captchaQuestion || "..."}
-                    </span>
-                    <input
-                      type="text"
-                      required
-                      value={captchaAnswer}
-                      onChange={(e) => setCaptchaAnswer(e.target.value.replace(/[^\d-]/g, ""))}
-                      placeholder="Nhập kết quả"
-                      style={{
-                        flex: 1,
-                        padding: "8px 10px",
-                        borderRadius: 8,
-                        border: "1px solid rgba(31,26,23,0.2)",
-                        backgroundColor: "#fff",
-                        fontSize: 13.5,
-                        boxSizing: "border-box",
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={loadCaptcha}
-                      title="Đổi câu hỏi Captcha khác"
-                      aria-label="Làm mới Captcha"
-                      style={{
-                        width: 34,
-                        height: 34,
-                        borderRadius: 8,
-                        border: "1px solid rgba(31,26,23,0.18)",
-                        backgroundColor: "#fff",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        cursor: "pointer",
-                        color: "#1F1A17",
-                      }}
-                    >
-                      <RefreshCw size={14} />
-                    </button>
-                  </div>
-                </div>
-              </div>
+              {/* Server-signed HMAC Slider Puzzle Captcha */}
+              <SliderCaptcha
+                data={captchaData}
+                value={captchaSliderX}
+                onChange={setCaptchaSliderX}
+                onRefresh={loadCaptcha}
+              />
 
               <button
                 type="submit"

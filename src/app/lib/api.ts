@@ -118,7 +118,16 @@ export async function apiRequest<T>(
 export const api = {
   // Auth
   getCaptcha: () =>
-    apiRequest<{ question: string; captchaToken: string }>("/api/auth/captcha"),
+    apiRequest<{
+      type: "slider";
+      width: number;
+      height: number;
+      pieceSize: number;
+      targetX: number;
+      targetY: number;
+      seed: number;
+      captchaToken: string;
+    }>("/api/auth/captcha"),
   login: (email: string, password: string) =>
     apiRequest<{
       user?: any;
