@@ -15,6 +15,7 @@ export interface UserDoc {
   birthDate?: string;
   title?: string;
   status: "active" | "locked";
+  twoFactorEnabled?: boolean;
 }
 
 export interface CategoryDoc {
@@ -102,6 +103,7 @@ export interface BookingDoc {
   status: BookingStatus;
   note: string;
   reviewed: boolean;
+  checkedInAt?: string;
   createdAt: string;
 }
 
@@ -220,7 +222,19 @@ interface AppContextType {
   dismissToast: (id: string) => void;
 
   // Auth Actions
-  login: (email: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  login: (
+    email: string,
+    password: string
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    requires2FA?: boolean;
+    email?: string;
+    message?: string;
+    demoOtp?: string;
+  }>;
+  verify2FA: (email: string, otp: string) => Promise<{ ok: boolean; error?: string }>;
+  toggle2FA: (enabled: boolean) => Promise<{ ok: boolean; error?: string; message?: string }>;
   register: (payload: {
     name: string;
     email: string;
@@ -229,6 +243,8 @@ interface AppContextType {
     role?: "customer";
     address?: string;
     birthDate?: string;
+    captchaToken?: string;
+    captchaAnswer?: string;
   }) => Promise<{ ok: boolean; error?: string }>;
   updateProfile: (payload: { name: string; phone: string; address: string; birthDate: string }) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
@@ -250,6 +266,7 @@ interface AppContextType {
   cancelBooking: (bookingId: string) => Promise<{ ok: boolean; message: string }>;
   rescheduleBooking: (bookingId: string, newDate: string, newTime: string) => Promise<{ ok: boolean; error?: string }>;
   updateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
+  checkInBooking: (bookingId: string) => Promise<{ ok: boolean; message: string }>;
   payWithVnpaySandbox: (
     bookingId: string
   ) => Promise<{ ok: boolean; txnRef: string; signature: string; redirecting?: boolean; error?: string }>;
@@ -550,12 +567,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const login: AppContextType["login"] = async (email, password) => {
     try {
-      const { user, token } = await api.login(email, password);
-      await applyLoggedInUser(user, token);
-      showToast("success", `Chào mừng ${user.name} đã đăng nhập!`);
+      const res = await api.login(email, password);
+      if (res.requires2FA) {
+        return {
+          ok: true,
+          requires2FA: true,
+          email: res.email || email,
+          message: res.message,
+          demoOtp: res.demoOtp,
+        };
+      }
+      await applyLoggedInUser(res.user, res.token!);
+      showToast("success", `Chào mừng ${res.user.name} đã đăng nhập!`);
       return { ok: true };
     } catch (err: any) {
       return { ok: false, error: err?.message || "Đăng nhập thất bại." };
+    }
+  };
+
+  const verify2FA: AppContextType["verify2FA"] = async (email, otp) => {
+    try {
+      const { user, token } = await api.verify2FA(email, otp);
+      await applyLoggedInUser(user, token);
+      showToast("success", `Xác thực 2FA thành công! Chào mừng ${user.name}!`);
+      return { ok: true };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || "Xác thực OTP 2FA thất bại." };
+    }
+  };
+
+  const toggle2FA: AppContextType["toggle2FA"] = async (enabled) => {
+    try {
+      const { user, message } = await api.toggle2FA(enabled);
+      setCurrentUser(user);
+      showToast("success", message);
+      return { ok: true, message };
+    } catch (err: any) {
+      const msg = err?.message || "Không thể cập nhật 2FA.";
+      showToast("error", msg);
+      return { ok: false, error: msg };
     }
   };
 
@@ -778,6 +828,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const msg = err?.message || "Cập nhật thông tin Salon thất bại.";
       showToast("error", msg);
       return { ok: false, error: msg };
+    }
+  };
+
+  const checkInBooking: AppContextType["checkInBooking"] = async (bookingId) => {
+    try {
+      const { booking, alreadyCheckedIn } = await api.checkInBooking(bookingId);
+      setBookings((prev) => prev.map((b) => (b.id === booking.id ? booking : b)));
+      const msg = alreadyCheckedIn
+        ? `Lịch hẹn ${booking.id} đã check-in trước đó.`
+        : `Check-in thành công cho khách ${booking.customerName} (${booking.id})!`;
+      showToast(alreadyCheckedIn ? "info" : "success", msg);
+      return { ok: true, message: msg };
+    } catch (err: any) {
+      const msg = err?.message || "Check-in thất bại.";
+      showToast("error", msg);
+      return { ok: false, message: msg };
     }
   };
 
@@ -1029,6 +1095,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         showToast,
         dismissToast,
         login,
+        verify2FA,
+        toggle2FA,
         register,
         updateProfile,
         changePassword,
@@ -1037,6 +1105,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         cancelBooking,
         rescheduleBooking,
         updateBookingStatus,
+        checkInBooking,
         payWithVnpaySandbox,
         requestRefund,
         submitReview,

@@ -1046,3 +1046,72 @@ test("Extra 10: Luồng Quên mật khẩu -> OTP 6 số -> Sai OTP bị chặn 
   });
   assert.equal(replayReset.status, 400);
 });
+
+// ============================================================================
+// Extra 11: 2FA Email OTP + Captcha HMAC-SHA256 + Check-in nhanh tại quầy
+// ============================================================================
+test("Extra 11: Captcha HMAC chống bot, Bật/xác thực 2FA khi đăng nhập & Check-in lịch hẹn tại quầy", async () => {
+  // 1. Captcha: lấy câu hỏi HMAC, sai đáp án -> 400, đúng đáp án -> 201
+  const capRes = await request(app).get("/api/auth/captcha");
+  assert.equal(capRes.status, 200);
+  assert.ok(capRes.body.question && capRes.body.captchaToken);
+  const [a, b] = capRes.body.question.match(/\d+/g).map(Number);
+
+  const badCap = await request(app).post("/api/auth/register").send({
+    name: "Bot Test",
+    email: "bot-captcha@barberspa.vn",
+    phone: "0912345678",
+    password: "password123",
+    captchaToken: capRes.body.captchaToken,
+    captchaAnswer: String(a + b + 99),
+  });
+  assert.equal(badCap.status, 400);
+
+  const email2fa = "user-2fa-test@barberspa.vn";
+  const goodCap = await request(app).post("/api/auth/register").send({
+    name: "Khách Bật 2FA",
+    email: email2fa,
+    phone: "0912345678",
+    password: "password123",
+    captchaToken: capRes.body.captchaToken,
+    captchaAnswer: String(a + b),
+  });
+  assert.equal(goodCap.status, 201);
+  const user2faToken = goodCap.body.token;
+
+  // 2. Bật 2FA -> đăng nhập không cấp JWT ngay mà yêu cầu OTP 6 số -> xác thực OTP mới cấp JWT
+  const enable2fa = await request(app)
+    .put("/api/auth/2fa")
+    .set("Authorization", `Bearer ${user2faToken}`)
+    .send({ enabled: true });
+  assert.equal(enable2fa.status, 200);
+  assert.equal(enable2fa.body.user.twoFactorEnabled, true);
+
+  const loginStep1 = await request(app)
+    .post("/api/auth/login")
+    .send({ email: email2fa, password: "password123" });
+  assert.equal(loginStep1.status, 200);
+  assert.equal(loginStep1.body.requires2FA, true);
+  assert.equal(loginStep1.body.token, undefined);
+  assert.match(loginStep1.body.demoOtp, /^\d{6}$/);
+
+  const verifyOk = await request(app).post("/api/auth/verify-2fa").send({
+    email: email2fa,
+    otp: loginStep1.body.demoOtp,
+  });
+  assert.equal(verifyOk.status, 200);
+  assert.ok(verifyOk.body.token);
+
+  // 3. Check-in nhanh tại quầy: khách thường bị chặn 403, Quản lý check-in thành công
+  const custCheckIn = await request(app)
+    .post("/api/bookings/BS-10241/check-in")
+    .set("Authorization", `Bearer ${customerToken}`);
+  assert.equal(custCheckIn.status, 403);
+
+  const adminCheckIn = await request(app)
+    .post("/api/bookings/BS-10241/check-in")
+    .set("Authorization", `Bearer ${adminToken}`);
+  assert.equal(adminCheckIn.status, 200);
+  assert.ok(adminCheckIn.body.booking.checkedInAt);
+  assert.equal(adminCheckIn.body.alreadyCheckedIn, false);
+});

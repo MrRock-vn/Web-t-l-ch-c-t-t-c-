@@ -344,8 +344,23 @@ export function CustomerBookingsModal() {
                           borderRadius: 6,
                         }}
                       >
-                        Mã: {bk.id}
+                        Mã Check-in: {bk.id}
                       </span>
+                      {bk.checkedInAt && (
+                        <span
+                          style={{
+                            marginLeft: 6,
+                            fontSize: 11,
+                            fontWeight: 700,
+                            color: "#3F5E46",
+                            backgroundColor: "rgba(110,139,116,0.16)",
+                            padding: "3px 8px",
+                            borderRadius: 6,
+                          }}
+                        >
+                          ✓ Đã Check-in
+                        </span>
+                      )}
                     </div>
                     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                       <span

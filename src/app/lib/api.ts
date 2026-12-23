@@ -117,10 +117,30 @@ export async function apiRequest<T>(
 
 export const api = {
   // Auth
+  getCaptcha: () =>
+    apiRequest<{ question: string; captchaToken: string }>("/api/auth/captcha"),
   login: (email: string, password: string) =>
-    apiRequest<{ user: any; token: string }>("/api/auth/login", {
+    apiRequest<{
+      user?: any;
+      token?: string;
+      requires2FA?: boolean;
+      email?: string;
+      message?: string;
+      delivery?: "email" | "demo";
+      demoOtp?: string;
+    }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+    }),
+  verify2FA: (email: string, otp: string) =>
+    apiRequest<{ user: any; token: string }>("/api/auth/verify-2fa", {
+      method: "POST",
+      body: JSON.stringify({ email, otp }),
+    }),
+  toggle2FA: (enabled: boolean) =>
+    apiRequest<{ user: any; message: string }>("/api/auth/2fa", {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
     }),
   register: (payload: Record<string, unknown>) =>
     apiRequest<{ user: any; token: string }>("/api/auth/register", {
@@ -198,6 +218,11 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ date, time }),
     }),
+  checkInBooking: (id: string) =>
+    apiRequest<{ booking: any; alreadyCheckedIn?: boolean }>(
+      `/api/bookings/${encodeURIComponent(id)}/check-in`,
+      { method: "POST" }
+    ),
   updateBookingStatus: (id: string, status: string) =>
     apiRequest<{ booking: any }>(`/api/bookings/${encodeURIComponent(id)}/status`, {
       method: "PATCH",

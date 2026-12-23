@@ -8,6 +8,9 @@ import {
   logout,
   forgotPassword,
   resetPassword,
+  getCaptcha,
+  verifyTwoFactor,
+  toggleTwoFactor,
 } from "../controllers/authController.mjs";
 import { requireAuth } from "../middleware/auth.mjs";
 import { validate } from "../middleware/validate.mjs";
@@ -57,14 +60,30 @@ const validateResetPassword = validate({
   },
 });
 
+const validateVerify2FA = validate({
+  body: {
+    email: { required: true, type: "string", maxLength: 150, label: "Email" },
+    otp: { required: true, type: "string", pattern: /^\d{6}$/, label: "Mã OTP 2FA (6 chữ số)" },
+  },
+});
+
+const validateToggle2FA = validate({
+  body: {
+    enabled: { required: true, type: "boolean", label: "Trạng thái 2FA" },
+  },
+});
+
 router.get("/csrf-token", issueCsrfToken);
+router.get("/captcha", getCaptcha);
 router.post("/register", authRateLimiter, validateRegister, register);
 router.post("/login", authRateLimiter, validateLogin, login);
+router.post("/verify-2fa", authRateLimiter, validateVerify2FA, verifyTwoFactor);
 router.post("/forgot-password", authRateLimiter, validateForgotPassword, forgotPassword);
 router.post("/reset-password", authRateLimiter, validateResetPassword, resetPassword);
 router.post("/logout", requireAuth, logout);
 router.get("/me", requireAuth, getMe);
 router.put("/profile", requireAuth, updateProfile);
+router.put("/2fa", requireAuth, validateToggle2FA, toggleTwoFactor);
 router.put("/change-password", requireAuth, validateChangePassword, changePassword);
 
 export default router;

@@ -35,6 +35,7 @@ export function OwnerDashboard() {
     deleteVoucher,
     cancelBooking,
     updateBookingStatus,
+    checkInBooking,
     replyToReview,
     setActiveView,
   } = useApp();
@@ -53,6 +54,7 @@ export function OwnerDashboard() {
   >("bookings");
   const [bookingViewMode, setBookingViewMode] = useState<"list" | "timeline">("list");
   const [timelineDate, setTimelineDate] = useState<string>(localTodayISO());
+  const [checkInCode, setCheckInCode] = useState<string>("");
   const [alert, setAlert] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Salon Info state
@@ -455,6 +457,64 @@ export function OwnerDashboard() {
                 </button>
               </div>
             </div>
+
+            {bookingViewMode === "list" && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const code = checkInCode.trim().toUpperCase();
+                  if (!code) return;
+                  const res = await checkInBooking(code);
+                  setAlert({ type: res.ok ? "ok" : "err", text: res.message });
+                  if (res.ok) setCheckInCode("");
+                }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  flexWrap: "wrap",
+                  padding: "12px 14px",
+                  marginBottom: 16,
+                  borderRadius: 12,
+                  backgroundColor: "rgba(200,146,59,0.08)",
+                  border: "1px solid rgba(200,146,59,0.28)",
+                }}
+              >
+                <span style={{ fontSize: 13, fontWeight: 700, color: "#14110F" }}>
+                  Check-in nhanh tại quầy:
+                </span>
+                <input
+                  type="text"
+                  value={checkInCode}
+                  onChange={(e) => setCheckInCode(e.target.value.toUpperCase())}
+                  placeholder="Nhập mã lịch hẹn (VD: BS-10241)"
+                  style={{
+                    flex: "1 1 220px",
+                    padding: "8px 12px",
+                    borderRadius: 8,
+                    border: "1px solid rgba(31,26,23,0.2)",
+                    backgroundColor: "#fff",
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                />
+                <button
+                  type="submit"
+                  style={{
+                    backgroundColor: "#14110F",
+                    color: "#C8923B",
+                    border: "none",
+                    borderRadius: 8,
+                    padding: "8px 16px",
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Xác nhận Check-in
+                </button>
+              </form>
+            )}
 
             {bookingViewMode === "timeline" ? (
               <div style={{ overflowX: "auto" }}>

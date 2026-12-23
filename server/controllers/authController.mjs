@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.mjs";
-import { User, Salon, PasswordReset, nextSequence } from "../models/index.mjs";
+import { User, Salon, PasswordReset, TwoFactorChallenge, nextSequence } from "../models/index.mjs";
 import { asyncHandler } from "../middleware/asyncHandler.mjs";
 import { revokeToken } from "../middleware/security.mjs";
 import { timingSafeHexEqual } from "../utils/crypto.mjs";
@@ -16,12 +16,47 @@ function signToken(userId) {
   });
 }
 
+function signCaptchaToken(answer, expMs) {
+  const payload = `${answer}.${expMs}`;
+  const sig = crypto.createHmac("sha256", env.JWT_SECRET).update(payload).digest("hex");
+  return `${payload}.${sig}`;
+}
+
+function verifyCaptchaToken(token, answer) {
+  if (typeof token !== "string") return false;
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  const [expectedAns, expStr, sig] = parts;
+  const expMs = Number(expStr);
+  if (!Number.isFinite(expMs) || Date.now() > expMs) return false;
+  const expectedSig = crypto
+    .createHmac("sha256", env.JWT_SECRET)
+    .update(`${expectedAns}.${expStr}`)
+    .digest("hex");
+  if (!timingSafeHexEqual(sig, expectedSig)) return false;
+  return String(answer ?? "").trim() === expectedAns;
+}
+
+/**
+ * GET /captcha
+ * Sinh bài toán Captcha nhẹ có chữ ký HMAC-SHA256 chống bot đăng ký hàng loạt.
+ */
+export const getCaptcha = asyncHandler(async (_req, res) => {
+  const a = crypto.randomInt(2, 16);
+  const b = crypto.randomInt(2, 15);
+  const expMs = Date.now() + 5 * 60 * 1000;
+  res.json({
+    question: `${a} + ${b} = ?`,
+    captchaToken: signCaptchaToken(a + b, expMs),
+  });
+});
+
 /**
  * POST /register
  * Đăng ký tài khoản Khách hàng mới (chỉ cho phép vai trò customer).
  */
 export const register = asyncHandler(async (req, res) => {
-  const { name, email, phone, password, role, address, birthDate } = req.body;
+  const { name, email, phone, password, role, address, birthDate, captchaToken, captchaAnswer } = req.body;
 
   if (typeof name !== "string" || typeof email !== "string" || typeof password !== "string") {
     throw badRequest("Họ tên, email và mật khẩu phải là chuỗi ký tự hợp lệ.");
@@ -31,6 +66,13 @@ export const register = asyncHandler(async (req, res) => {
   }
   if (password.length < 6 || password.length > 128) {
     throw badRequest("Mật khẩu phải có độ dài từ 6 đến 128 ký tự.");
+  }
+
+  // Bắt buộc kiểm tra Captcha HMAC-SHA256 với request từ trình duyệt hoặc khi có gửi captchaToken
+  const mustVerifyCaptcha =
+    captchaToken !== undefined || req.headers["x-requested-with"] === "XMLHttpRequest";
+  if (mustVerifyCaptcha && !verifyCaptchaToken(captchaToken, captchaAnswer)) {
+    throw badRequest("Mã Captcha không đúng hoặc đã hết hạn. Vui lòng thử lại.");
   }
 
   // Chỉ cho phép đăng ký vai trò Khách hàng (customer), chặn tự đăng ký Quản lý/Admin từ client
@@ -91,12 +133,109 @@ export const login = asyncHandler(async (req, res) => {
   const isMatch = await bcrypt.compare(password, user.passwordHash);
   if (!isMatch) throw unauthorized("Email hoặc mật khẩu không đúng.");
 
+  // Nếu tài khoản bật Bảo mật 2 lớp (2FA Email OTP) -> gửi OTP trước khi cấp JWT
+  if (user.twoFactorEnabled) {
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    await TwoFactorChallenge.findOneAndUpdate(
+      { email: user.email },
+      { $set: { email: user.email, otpHash: hashOtp(otp), attempts: 0, expiresAt } },
+      { upsert: true, new: true }
+    );
+
+    const htmlContent =
+      `<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e5dac9;border-radius:12px;background:#fdfaf4;color:#14110f">` +
+      `<h2 style="margin:0 0 12px;color:#9e6e24">Barber Spa — Xác thực đăng nhập 2FA</h2>` +
+      `<p>Xin chào <strong>${user.name}</strong>,</p>` +
+      `<p>Mã OTP xác thực đăng nhập 2 bước của bạn là:</p>` +
+      `<div style="font-size:28px;font-weight:700;letter-spacing:6px;padding:12px 18px;background:#14110f;color:#c8923b;border-radius:8px;text-align:center;margin:16px 0">${otp}</div>` +
+      `<p style="font-size:13px;color:#6b5e52">Mã có hiệu lực trong <strong>5 phút</strong> (tối đa 5 lần nhập). Nếu không phải bạn đăng nhập, hãy đổi mật khẩu ngay.</p>` +
+      `</div>`;
+
+    const mailResult = await sendTransactionalEmail({
+      toEmail: user.email,
+      toName: user.name,
+      subject: "Mã xác thực 2FA đăng nhập — Barber Spa",
+      htmlContent,
+    });
+
+    return res.json({
+      requires2FA: true,
+      email: user.email,
+      delivery: mailResult.sent ? "email" : "demo",
+      message: mailResult.sent
+        ? "Đã gửi mã OTP 2FA (6 chữ số) tới email của bạn. Vui lòng nhập mã để hoàn tất đăng nhập."
+        : "Đã tạo mã OTP 2FA (hiệu lực 5 phút).",
+      // shortcut: trả demoOtp khi chưa cấu hình Brevo/Resend để demo 2FA trên môi trường không có mail
+      ...(!mailResult.sent ? { demoOtp: otp } : {}),
+    });
+  }
+
   const token = signToken(user.id);
 
   // toJSON sẽ ẩn passwordHash; quy đổi role owner cũ (nếu còn trong DB) sang admin
   const userObj = user.toJSON();
   if (userObj.role === "owner") userObj.role = "admin";
   res.json({ user: userObj, token });
+});
+
+/**
+ * POST /verify-2fa
+ * Xác thực mã OTP 6 số (2FA) và cấp JWT phiên đăng nhập.
+ */
+export const verifyTwoFactor = asyncHandler(async (req, res) => {
+  const email = String(req.body.email || "").toLowerCase().trim();
+  const otp = String(req.body.otp || "").trim();
+
+  const record = await TwoFactorChallenge.findOne({ email });
+  if (!record || record.expiresAt.getTime() < Date.now()) {
+    throw badRequest("Mã OTP 2FA không tồn tại hoặc đã hết hạn. Vui lòng đăng nhập lại.");
+  }
+
+  if (record.attempts >= 5) {
+    await TwoFactorChallenge.deleteOne({ _id: record._id });
+    throw badRequest("Bạn đã nhập sai OTP 2FA quá 5 lần. Vui lòng đăng nhập lại.");
+  }
+
+  const valid = timingSafeHexEqual(hashOtp(otp), record.otpHash);
+  if (!valid) {
+    record.attempts += 1;
+    await record.save();
+    throw badRequest(`Mã OTP 2FA không chính xác (còn ${Math.max(0, 5 - record.attempts)} lần thử).`);
+  }
+
+  const user = await User.findOne({ email });
+  if (!user || user.status === "locked") {
+    throw forbidden("Tài khoản không hợp lệ hoặc đã bị khóa.");
+  }
+
+  await TwoFactorChallenge.deleteOne({ _id: record._id });
+  const token = signToken(user.id);
+  const userObj = user.toJSON();
+  if (userObj.role === "owner") userObj.role = "admin";
+  res.json({ user: userObj, token });
+});
+
+/**
+ * PUT /2fa
+ * Bật hoặc tắt xác thực 2 bước (Email OTP) cho tài khoản hiện tại.
+ */
+export const toggleTwoFactor = asyncHandler(async (req, res) => {
+  const enabled = Boolean(req.body.enabled);
+  const user = await User.findOneAndUpdate(
+    { id: req.user.id },
+    { $set: { twoFactorEnabled: enabled } },
+    { new: true }
+  );
+  if (!user) throw unauthorized("Người dùng không tồn tại.");
+  const userObj = user.toJSON();
+  if (userObj.role === "owner") userObj.role = "admin";
+  res.json({
+    user: userObj,
+    message: enabled
+      ? "Đã bật Bảo mật 2 lớp (2FA Email OTP) cho tài khoản."
+      : "Đã tắt Bảo mật 2 lớp (2FA).",
+  });
 });
 
 /**

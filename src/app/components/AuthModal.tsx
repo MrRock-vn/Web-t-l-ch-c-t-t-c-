@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { X, CheckCircle2, AlertCircle } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { X, CheckCircle2, AlertCircle, ShieldCheck, RefreshCw } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { api } from "../lib/api";
 
@@ -11,6 +11,8 @@ export function AuthModal() {
     currentUser,
     bookings,
     login,
+    verify2FA,
+    toggle2FA,
     register,
     updateProfile,
     changePassword,
@@ -20,6 +22,29 @@ export function AuthModal() {
   const [tab, setTab] = useState<"login" | "register" | "profile" | "forgot">("login");
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+
+  // 2FA login verification state
+  const [twoFaEmail, setTwoFaEmail] = useState("");
+  const [twoFaOtp, setTwoFaOtp] = useState("");
+  const [twoFaDemoHint, setTwoFaDemoHint] = useState("");
+  const [twoFaBusy, setTwoFaBusy] = useState(false);
+
+  // Registration Captcha state (HMAC-SHA256 verified by server)
+  const [captchaQuestion, setCaptchaQuestion] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaAnswer, setCaptchaAnswer] = useState("");
+
+  const loadCaptcha = useCallback(async () => {
+    try {
+      const res = await api.getCaptcha();
+      setCaptchaQuestion(res.question);
+      setCaptchaToken(res.captchaToken);
+      setCaptchaAnswer("");
+    } catch {
+      setCaptchaQuestion("");
+      setCaptchaToken("");
+    }
+  }, []);
 
   // Forgot / Reset password state
   const [forgotStep, setForgotStep] = useState<1 | 2>(1);
@@ -63,6 +88,12 @@ export function AuthModal() {
     setTab(currentUser && authModalInitialTab === "profile" ? "profile" : authModalInitialTab);
     setError("");
     setSuccessMsg("");
+    setTwoFaEmail("");
+    setTwoFaOtp("");
+    setTwoFaDemoHint("");
+    if (authModalOpen) {
+      loadCaptcha();
+    }
     if (currentUser) {
       setProfileForm({
         name: currentUser.name,
@@ -71,28 +102,57 @@ export function AuthModal() {
         birthDate: currentUser.birthDate || "",
       });
     }
-  }, [authModalOpen, authModalInitialTab, currentUser]);
+  }, [authModalOpen, authModalInitialTab, currentUser, loadCaptcha]);
 
   if (!authModalOpen) return null;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setSuccessMsg("");
     const res = await login(loginEmail, loginPassword);
     if (!res.ok) {
       setError(res.error || "Đăng nhập thất bại");
       setLoginPassword(""); // Theo đặc tả 2.2.1: Mật khẩu sai -> không lưu mật khẩu trên form
       return;
     }
+    if (res.requires2FA) {
+      setTwoFaEmail(res.email || loginEmail);
+      setTwoFaOtp("");
+      setTwoFaDemoHint(res.demoOtp || "");
+      setSuccessMsg(res.message || "Vui lòng nhập mã OTP 2FA đã gửi tới email của bạn.");
+      return;
+    }
+    setAuthModalOpen(false);
+  };
+
+  const handleVerify2FA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setTwoFaBusy(true);
+    const res = await verify2FA(twoFaEmail, twoFaOtp);
+    setTwoFaBusy(false);
+    if (!res.ok) {
+      setError(res.error || "Mã OTP 2FA không đúng.");
+      return;
+    }
+    setTwoFaEmail("");
+    setTwoFaOtp("");
+    setTwoFaDemoHint("");
     setAuthModalOpen(false);
   };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    const res = await register(regForm);
+    const res = await register({
+      ...regForm,
+      captchaToken,
+      captchaAnswer,
+    });
     if (!res.ok) {
       setError(res.error || "Đăng ký thất bại");
+      loadCaptcha();
       return;
     }
     setSuccessMsg("Tài khoản mới được tạo thành công!");
@@ -351,7 +411,95 @@ export function AuthModal() {
 
           {tab === "login" && (
             <>
-              <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {twoFaEmail ? (
+                <form onSubmit={handleVerify2FA} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                  {twoFaDemoHint && (
+                    <div
+                      style={{
+                        backgroundColor: "rgba(200,146,59,0.14)",
+                        border: "1px dashed #C8923B",
+                        borderRadius: 10,
+                        padding: "10px 14px",
+                        fontSize: 13,
+                        color: "#1F1A17",
+                      }}
+                    >
+                      Chế độ Demo: Mã OTP 2FA là{" "}
+                      <strong style={{ letterSpacing: "2px", color: "#9E6E24" }}>{twoFaDemoHint}</strong>
+                    </div>
+                  )}
+                  <div>
+                    <label
+                      style={{
+                        display: "block",
+                        fontFamily: "'Be Vietnam Pro', sans-serif",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        color: "#1F1A17",
+                        marginBottom: 6,
+                      }}
+                    >
+                      Nhập mã xác thực 2FA (6 chữ số) gửi tới {twoFaEmail} *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      value={twoFaOtp}
+                      onChange={(e) => setTwoFaOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      placeholder="Nhập 6 chữ số OTP"
+                      style={{
+                        width: "100%",
+                        padding: "11px 14px",
+                        borderRadius: 10,
+                        border: "1.5px solid rgba(200,146,59,0.45)",
+                        backgroundColor: "#fff",
+                        fontSize: 16,
+                        fontWeight: 700,
+                        letterSpacing: "4px",
+                        textAlign: "center",
+                        boxSizing: "border-box",
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={twoFaBusy || twoFaOtp.length !== 6}
+                    style={{
+                      backgroundColor: "#C8923B",
+                      color: "#14110F",
+                      fontWeight: 700,
+                      fontSize: 14,
+                      border: "none",
+                      borderRadius: 10,
+                      padding: "13px",
+                      cursor: twoFaBusy ? "wait" : "pointer",
+                    }}
+                  >
+                    {twoFaBusy ? "Đang xác thực..." : "Xác nhận đăng nhập 2FA"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTwoFaEmail("");
+                      setTwoFaOtp("");
+                      setTwoFaDemoHint("");
+                      setError("");
+                      setSuccessMsg("");
+                    }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: "#8A8178",
+                      fontSize: 12.5,
+                      cursor: "pointer",
+                    }}
+                  >
+                    ← Quay lại nhập mật khẩu
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 <div>
                   <label
                     style={{
@@ -456,6 +604,7 @@ export function AuthModal() {
                   </button>
                 </div>
               </form>
+              )}
             </>
           )}
 
@@ -685,6 +834,77 @@ export function AuthModal() {
                 </div>
               </div>
 
+              {/* Server-signed HMAC Captcha */}
+              <div
+                style={{
+                  backgroundColor: "rgba(200,146,59,0.08)",
+                  border: "1px solid rgba(200,146,59,0.28)",
+                  borderRadius: 10,
+                  padding: "10px 12px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                }}
+              >
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: "#9E6E24", marginBottom: 4 }}>
+                    Xác thực chống Bot (Captcha) *
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span
+                      style={{
+                        backgroundColor: "#14110F",
+                        color: "#C8923B",
+                        fontWeight: 800,
+                        fontSize: 14,
+                        padding: "6px 12px",
+                        borderRadius: 8,
+                        letterSpacing: "1px",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {captchaQuestion || "..."}
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={captchaAnswer}
+                      onChange={(e) => setCaptchaAnswer(e.target.value.replace(/[^\d-]/g, ""))}
+                      placeholder="Nhập kết quả"
+                      style={{
+                        flex: 1,
+                        padding: "8px 10px",
+                        borderRadius: 8,
+                        border: "1px solid rgba(31,26,23,0.2)",
+                        backgroundColor: "#fff",
+                        fontSize: 13.5,
+                        boxSizing: "border-box",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={loadCaptcha}
+                      title="Đổi câu hỏi Captcha khác"
+                      aria-label="Làm mới Captcha"
+                      style={{
+                        width: 34,
+                        height: 34,
+                        borderRadius: 8,
+                        border: "1px solid rgba(31,26,23,0.18)",
+                        backgroundColor: "#fff",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: "pointer",
+                        color: "#1F1A17",
+                      }}
+                    >
+                      <RefreshCw size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <button
                 type="submit"
                 style={{
@@ -707,6 +927,60 @@ export function AuthModal() {
 
           {tab === "profile" && currentUser && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              {/* Bảo mật 2 lớp (2FA Email OTP) */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  padding: "12px 14px",
+                  borderRadius: 12,
+                  backgroundColor: currentUser.twoFactorEnabled
+                    ? "rgba(110,139,116,0.12)"
+                    : "rgba(31,26,23,0.04)",
+                  border: `1px solid ${
+                    currentUser.twoFactorEnabled ? "rgba(110,139,116,0.45)" : "rgba(31,26,23,0.12)"
+                  }`,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <ShieldCheck
+                    size={20}
+                    color={currentUser.twoFactorEnabled ? "#3F5E46" : "#8A8178"}
+                  />
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "#14110F" }}>
+                      Bảo mật 2 lớp (2FA Email OTP)
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "#6B5E52" }}>
+                      {currentUser.twoFactorEnabled
+                        ? "Đang bật · Gửi mã OTP 6 số tới email mỗi khi đăng nhập"
+                        : "Đang tắt · Bật để bảo vệ tài khoản bằng mã OTP qua Gmail"}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await toggle2FA(!currentUser.twoFactorEnabled);
+                    if (res.ok && res.message) setSuccessMsg(res.message);
+                  }}
+                  style={{
+                    backgroundColor: currentUser.twoFactorEnabled ? "#14110F" : "#C8923B",
+                    color: currentUser.twoFactorEnabled ? "#F6F1E7" : "#14110F",
+                    border: "none",
+                    borderRadius: 8,
+                    padding: "7px 12px",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {currentUser.twoFactorEnabled ? "Tắt 2FA" : "Bật 2FA"}
+                </button>
+              </div>
               {currentUser.role === "customer" && (
                 <div
                   style={{

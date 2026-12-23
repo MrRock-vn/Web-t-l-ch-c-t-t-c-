@@ -17,6 +17,7 @@ const userSchema = new mongoose.Schema(
     phone: { type: String, trim: true, default: "" },
     role: { type: String, enum: ROLES, required: true, default: "customer" },
     status: { type: String, enum: USER_STATUS, default: "active" },
+    twoFactorEnabled: { type: Boolean, default: false },
     // Khách hàng
     address: { type: String, default: "" },
     birthDate: { type: String, default: "" },

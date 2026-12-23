@@ -600,3 +600,35 @@ export const rescheduleBooking = asyncHandler(async (req, res) => {
 
   res.json({ booking: updated });
 });
+
+// ────────────────────────────────────────────────────────────────
+// POST /bookings/:id/check-in — Check-in nhanh mã lịch hẹn tại quầy (Quản lý)
+// ────────────────────────────────────────────────────────────────
+export const checkInBooking = asyncHandler(async (req, res) => {
+  const rawId = String(req.params.id || "").trim().toUpperCase();
+  const booking = await Booking.findOne({ id: rawId });
+  if (!booking) throw notFound(`Không tìm thấy lịch hẹn mã ${rawId}.`);
+
+  if (booking.status === "cancelled") {
+    throw badRequest("Lịch hẹn này đã bị hủy, không thể check-in.");
+  }
+  if (booking.status === "completed") {
+    throw badRequest("Lịch hẹn này đã hoàn thành trước đó.");
+  }
+  if (booking.checkedInAt) {
+    return res.json({ booking, alreadyCheckedIn: true });
+  }
+
+  booking.status = "confirmed";
+  booking.checkedInAt = new Date().toISOString();
+  await booking.save();
+
+  await pushNotification({
+    userId: booking.customerId,
+    title: `Check-in thành công (${booking.id})`,
+    message: `Bạn đã check-in tại ${booking.salonName}. Thợ ${booking.barberName} sẽ phục vụ ngay!`,
+    type: "booking",
+  });
+
+  res.json({ booking, alreadyCheckedIn: false });
+});
