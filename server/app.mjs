@@ -1,3 +1,4 @@
+import http from "node:http";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -25,6 +26,8 @@ import adminRoutes from "./routes/adminRoutes.mjs";
 import voucherRoutes from "./routes/voucherRoutes.mjs";
 import notificationRoutes from "./routes/notificationRoutes.mjs";
 import aiRoutes from "./routes/aiRoutes.mjs";
+import mediaRoutes from "./routes/mediaRoutes.mjs";
+import { attachWebSocketServer, getRealtimeStats } from "./utils/realtime.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.resolve(__dirname, "..", "dist");
@@ -71,6 +74,7 @@ app.get("/api/health", (_req, res) => {
     ok: true,
     service: "barber-spa-api",
     dbMode: getDbMode(),
+    realtime: getRealtimeStats(),
     timestamp: new Date().toISOString(),
   });
 });
@@ -84,16 +88,25 @@ app.use("/api", paymentRoutes);
 app.use("/api", voucherRoutes);
 app.use("/api", notificationRoutes);
 app.use("/api", aiRoutes);
+app.use("/api", mediaRoutes);
 app.use("/api/admin", adminRoutes);
 
 // 404 cho các route /api không khớp
 app.use("/api", notFoundHandler);
 
-// Serve static build từ dist/ khi deploy production
+// Serve static build từ dist/ khi deploy production kèm CDN Cache-Control cho asset có hash
 if (fs.existsSync(DIST_DIR)) {
-  app.use(express.static(DIST_DIR));
+  app.use(
+    "/assets",
+    express.static(path.join(DIST_DIR, "assets"), {
+      maxAge: "1y",
+      immutable: true,
+    })
+  );
+  app.use(express.static(DIST_DIR, { maxAge: "1h" }));
   app.get("*", (req, res, next) => {
     if (req.path.startsWith("/api")) return next();
+    res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.join(DIST_DIR, "index.html"));
   });
 }
@@ -101,7 +114,7 @@ if (fs.existsSync(DIST_DIR)) {
 // Unified error handler ({ error: "..." })
 app.use(errorHandler);
 
-export { app, connectDB };
+export { app, connectDB, attachWebSocketServer };
 export default app;
 
 // Chỉ listen khi chạy trực tiếp `node server/app.mjs` hoặc `nodemon server/app.mjs`
@@ -112,9 +125,11 @@ const isMain =
 if (isMain) {
   connectDB()
     .then(() => {
-      app.listen(env.PORT, () => {
+      const server = http.createServer(app);
+      attachWebSocketServer(server);
+      server.listen(env.PORT, () => {
         console.log(
-          `[server] Barber Spa Express API đang chạy tại http://localhost:${env.PORT} (DB: ${getDbMode()})`
+          `[server] Barber Spa Express API + WebSocket (/ws) đang chạy tại http://localhost:${env.PORT} (DB: ${getDbMode()})`
         );
       });
     })

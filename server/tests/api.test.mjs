@@ -6,7 +6,9 @@ import request from "supertest";
 process.env.USE_MEMORY_DB = "1";
 process.env.VNP_SIMULATE = "true";
 
-import { app, connectDB } from "../app.mjs";
+import http from "node:http";
+import { WebSocket } from "ws";
+import { app, connectDB, attachWebSocketServer } from "../app.mjs";
 import { disconnectDB } from "../config/db.mjs";
 import { seedDatabase } from "../seed.mjs";
 import { Booking, Salon, Barber, Payment } from "../models/index.mjs";
@@ -1114,4 +1116,76 @@ test("Extra 11: Captcha HMAC chống bot, Bật/xác thực 2FA khi đăng nhậ
   assert.equal(adminCheckIn.status, 200);
   assert.ok(adminCheckIn.body.booking.checkedInAt);
   assert.equal(adminCheckIn.body.alreadyCheckedIn, false);
+});
+
+// ============================================================================
+// Extra 12: WebSocket thời gian thực (/ws) & Tải ảnh CDN kèm Cache-Control immutable
+// ============================================================================
+test("Extra 12: WebSocket đẩy thông báo realtime & Media CDN upload/cache immutable", async () => {
+  // 1. Tải ảnh lên /api/media/upload -> trả URL & phục vụ kèm header Cache-Control immutable + ETag
+  const tinyPng =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=";
+  const uploadRes = await request(app)
+    .post("/api/media/upload")
+    .set("Authorization", `Bearer ${adminToken}`)
+    .send({ imageBase64: tinyPng });
+  assert.equal(uploadRes.status, 201);
+  assert.ok(uploadRes.body.url.startsWith("/api/media/img-"));
+
+  const getImg = await request(app).get(uploadRes.body.url);
+  assert.equal(getImg.status, 200);
+  assert.equal(getImg.headers["content-type"], "image/png");
+  assert.match(getImg.headers["cache-control"], /immutable/);
+  assert.ok(getImg.headers.etag);
+
+  // 2. WebSocket (/ws): kết nối kèm JWT, kiểm tra nhận sự kiện connected + notification:new realtime
+  const server = http.createServer(app);
+  const wss = attachWebSocketServer(server);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+
+  const received = [];
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(adminToken)}`);
+  await new Promise((resolve, reject) => {
+    ws.on("message", (raw) => {
+      const parsed = JSON.parse(raw.toString());
+      received.push(parsed);
+      if (parsed.event === "connected") resolve();
+    });
+    ws.on("error", reject);
+  });
+  assert.equal(received[0].payload.authenticated, true);
+
+  // Kích hoạt sự kiện notification/booking realtime bằng 1 booking mới
+  const wsDate = pickFutureDate(["Thứ Hai", "Thứ Tư", "Thứ Năm"]);
+  const nextEvtPromise = new Promise((resolve) => {
+    ws.on("message", (raw) => {
+      const parsed = JSON.parse(raw.toString());
+      if (parsed.event === "booking:updated") resolve(parsed);
+    });
+  });
+
+  const bkWs = await request(app)
+    .post("/api/bookings")
+    .set("Authorization", `Bearer ${customerToken}`)
+    .send({
+      salonId: 1,
+      barberId: "khoi",
+      serviceIds: ["cat-toc"],
+      date: wsDate,
+      time: "15:00",
+      paymentMethod: "counter",
+    });
+  assert.equal(bkWs.status, 201);
+
+  const pushed = await Promise.race([
+    nextEvtPromise,
+    new Promise((_, rej) => setTimeout(() => rej(new Error("WebSocket timeout")), 3000)),
+  ]);
+  assert.equal(pushed.event, "booking:updated");
+  assert.equal(pushed.payload.booking.id, bkWs.body.booking.id);
+
+  ws.close();
+  wss.close();
+  await new Promise((resolve) => server.close(resolve));
 });

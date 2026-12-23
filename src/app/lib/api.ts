@@ -416,4 +416,41 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  // Media / CDN Upload
+  uploadMedia: (imageBase64: string) =>
+    apiRequest<{ url: string; provider: "cloudinary" | "cdn-cache" }>("/api/media/upload", {
+      method: "POST",
+      body: JSON.stringify({ imageBase64 }),
+    }),
 };
+
+/** Nén ảnh phía trình duyệt (< 80KB) trước khi tải lên /api/media/upload (Cloudinary CDN / cache) */
+export function compressImageFile(file: File, maxSide = 640): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      return reject(new Error("Chỉ hỗ trợ ảnh định dạng JPG, PNG hoặc WebP."));
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không đọc được tệp ảnh."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Tệp ảnh không hợp lệ."));
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Trình duyệt không hỗ trợ xử lý ảnh."));
+        ctx.drawImage(img, 0, 0, w, h);
+        const q1 = canvas.toDataURL("image/jpeg", 0.72);
+        resolve(q1.length > 82000 ? canvas.toDataURL("image/jpeg", 0.5) : q1);
+      };
+      img.src = String(reader.result || "");
+    };
+    reader.readAsDataURL(file);
+  });
+}

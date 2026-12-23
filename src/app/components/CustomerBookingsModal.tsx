@@ -11,7 +11,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { useApp, BookingStatus } from "../context/AppContext";
-import { api, localTodayISO } from "../lib/api";
+import { api, compressImageFile, localTodayISO } from "../lib/api";
 
 const STATUS_META: Record<BookingStatus, { label: string; bg: string; color: string }> = {
   pending: { label: "Chờ xác nhận", bg: "rgba(200,146,59,0.14)", color: "#A9722A" },
@@ -730,20 +730,60 @@ export function CustomerBookingsModal() {
                           boxSizing: "border-box",
                         }}
                       />
-                      <input
-                        type="url"
-                        value={photoUrl}
-                        onChange={(e) => setPhotoUrl(e.target.value)}
-                        placeholder="Link ảnh kiểu tóc sau khi cắt (tùy chọn)..."
-                        style={{
-                          width: "100%",
-                          padding: "8px 12px",
-                          borderRadius: 8,
-                          border: "1px solid rgba(31,26,23,0.2)",
-                          marginBottom: 10,
-                          boxSizing: "border-box",
-                        }}
-                      />
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10 }}>
+                        <input
+                          type="text"
+                          value={photoUrl}
+                          onChange={(e) => setPhotoUrl(e.target.value)}
+                          placeholder="Link ảnh hoặc bấm Tải ảnh CDN..."
+                          style={{
+                            flex: 1,
+                            padding: "8px 12px",
+                            borderRadius: 8,
+                            border: "1px solid rgba(31,26,23,0.2)",
+                            boxSizing: "border-box",
+                          }}
+                        />
+                        <label
+                          style={{
+                            padding: "8px 12px",
+                            borderRadius: 8,
+                            border: "1px solid rgba(200,146,59,0.5)",
+                            backgroundColor: "rgba(200,146,59,0.12)",
+                            color: "#9E6E24",
+                            fontSize: 12,
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          Tải ảnh CDN
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            style={{ display: "none" }}
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!file) return;
+                              try {
+                                const compressed = await compressImageFile(file, 640);
+                                const res = await api.uploadMedia(compressed);
+                                setPhotoUrl(res.url);
+                                setNotice({
+                                  type: "ok",
+                                  text:
+                                    res.provider === "cloudinary"
+                                      ? "Đã tải ảnh lên Cloudinary CDN!"
+                                      : "Đã tải ảnh lên hệ thống (CDN Cache)!",
+                                });
+                              } catch (err: any) {
+                                setNotice({ type: "err", text: err?.message || "Tải ảnh thất bại." });
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
                       <div style={{ display: "flex", gap: 8 }}>
                         <button
                           type="submit"

@@ -14,7 +14,7 @@ import {
   Tag,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { localTodayISO, localDateISO } from "../lib/api";
+import { api, compressImageFile, localTodayISO, localDateISO } from "../lib/api";
 
 export function OwnerDashboard() {
   const {
@@ -64,6 +64,7 @@ export function OwnerDashboard() {
     phone: mySalon?.phone || "",
     openHours: mySalon?.openHours || "08:00 - 20:30",
     description: mySalon?.description || "",
+    photo: mySalon?.photo || "",
     open: mySalon?.open ?? true,
   });
 
@@ -75,10 +76,11 @@ export function OwnerDashboard() {
         phone: mySalon.phone || "",
         openHours: mySalon.openHours || "08:00 - 20:30",
         description: mySalon.description || "",
+        photo: mySalon.photo || "",
         open: mySalon.open ?? true,
       });
     }
-  }, [mySalon?.id, mySalon?.name, mySalon?.address, mySalon?.phone, mySalon?.openHours, mySalon?.description, mySalon?.open]);
+  }, [mySalon?.id, mySalon?.name, mySalon?.address, mySalon?.phone, mySalon?.openHours, mySalon?.description, mySalon?.photo, mySalon?.open]);
 
   // Service state (thêm mới hoặc chỉnh sửa)
   const [editingSvcId, setEditingSvcId] = useState<string | null>(null);
@@ -1558,6 +1560,63 @@ export function OwnerDashboard() {
                   onChange={(e) => setSalonForm({ ...salonForm, openHours: e.target.value })}
                   style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", marginTop: 4, boxSizing: "border-box" }}
                 />
+              </div>
+            </div>
+            <div>
+              <label style={{ fontSize: 13, fontWeight: 600 }}>Ảnh đại diện cơ sở (CDN)</label>
+              <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}>
+                {salonForm.photo && (
+                  <img
+                    src={salonForm.photo}
+                    alt="Ảnh cơ sở"
+                    style={{ width: 64, height: 44, objectFit: "cover", borderRadius: 8, border: "1px solid rgba(31,26,23,0.15)" }}
+                  />
+                )}
+                <input
+                  type="text"
+                  value={salonForm.photo}
+                  onChange={(e) => setSalonForm({ ...salonForm, photo: e.target.value })}
+                  placeholder="Link ảnh hoặc tải trực tiếp lên CDN..."
+                  style={{ flex: "1 1 220px", padding: "9px 12px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
+                />
+                <label
+                  style={{
+                    padding: "9px 14px",
+                    borderRadius: 8,
+                    border: "1px solid rgba(200,146,59,0.5)",
+                    backgroundColor: "rgba(200,146,59,0.12)",
+                    color: "#9E6E24",
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Tải ảnh lên CDN
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    style={{ display: "none" }}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        const compressed = await compressImageFile(file, 640);
+                        const res = await api.uploadMedia(compressed);
+                        setSalonForm((prev) => ({ ...prev, photo: res.url }));
+                        setAlert({
+                          type: "ok",
+                          text:
+                            res.provider === "cloudinary"
+                              ? "Đã tải ảnh lên Cloudinary CDN! Bấm Lưu thông tin cơ sở để áp dụng."
+                              : "Đã tải ảnh lên CDN Cache! Bấm Lưu thông tin cơ sở để áp dụng.",
+                        });
+                      } catch (err: any) {
+                        setAlert({ type: "err", text: err?.message || "Tải ảnh thất bại." });
+                      }
+                    }}
+                  />
+                </label>
               </div>
             </div>
             <div>

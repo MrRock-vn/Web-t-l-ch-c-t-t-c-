@@ -1,6 +1,7 @@
 import { asyncHandler } from "../middleware/asyncHandler.mjs";
 import { notFound } from "../utils/HttpError.mjs";
 import { Notification } from "../models/index.mjs";
+import { emitToUser } from "../utils/realtime.mjs";
 
 /**
  * Helper tạo thông báo trong ứng dụng cho 1 userId (an toàn, không làm hỏng luồng chính nếu lỗi).
@@ -9,7 +10,7 @@ export async function pushNotification({ userId, title, message, type = "booking
   if (!userId) return null;
   try {
     const id = `noti-${Date.now().toString(36)}-${Math.floor(Math.random() * 10000)}`;
-    return await Notification.create({
+    const created = await Notification.create({
       id,
       userId: Number(userId),
       title,
@@ -18,6 +19,8 @@ export async function pushNotification({ userId, title, message, type = "booking
       read: false,
       createdAt: new Date(),
     });
+    emitToUser(userId, "notification:new", { notification: created.toJSON() });
+    return created;
   } catch {
     return null;
   }

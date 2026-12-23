@@ -13,4 +13,5 @@ export { Notification } from "./Notification.mjs";
 export { RevokedToken } from "./RevokedToken.mjs";
 export { PasswordReset } from "./PasswordReset.mjs";
 export { TwoFactorChallenge } from "./TwoFactorChallenge.mjs";
+export { MediaAsset } from "./MediaAsset.mjs";
 

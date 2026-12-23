@@ -504,6 +504,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("popstate", syncFromUrl);
   }, [salons]);
 
+  // Kết nối WebSocket thời gian thực (/ws) để nhận thông báo chuông & cập nhật lịch hẹn tức thì
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof WebSocket === "undefined") return;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let disposed = false;
+
+    const connectWs = () => {
+      if (disposed) return;
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const token = getAuthToken();
+      const wsUrl = `${proto}//${window.location.host}/ws${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onmessage = (evt) => {
+          try {
+            const msg = JSON.parse(evt.data);
+            if (msg.event === "notification:new" && msg.payload?.notification) {
+              const noti = msg.payload.notification as NotificationDoc;
+              setNotifications((prev) =>
+                prev.some((n) => n.id === noti.id) ? prev : [noti, ...prev].slice(0, 20)
+              );
+              setUnreadNotificationCount((c) => c + 1);
+              showToast("info", `${noti.title}: ${noti.message}`);
+            } else if (msg.event === "booking:updated" && msg.payload?.booking) {
+              const bk = msg.payload.booking as BookingDoc;
+              setBookings((prev) =>
+                prev.some((b) => b.id === bk.id)
+                  ? prev.map((b) => (b.id === bk.id ? bk : b))
+                  : [bk, ...prev]
+              );
+            } else if (msg.event === "slot:changed") {
+              window.dispatchEvent(new CustomEvent("barber:slot-changed", { detail: msg.payload }));
+            }
+          } catch {
+            // Bỏ qua frame không hợp lệ
+          }
+        };
+        ws.onclose = () => {
+          if (!disposed) {
+            reconnectTimer = window.setTimeout(connectWs, 4000);
+          }
+        };
+      } catch {
+        // Ignore WS connection errors in unsupported environments
+      }
+    };
+
+    connectWs();
+    return () => {
+      disposed = true;
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+      if (ws && ws.readyState <= WebSocket.OPEN) ws.close();
+    };
+  }, [currentUser?.id, showToast]);
+
   // Initial load: public catalog + xử lý VNPay redirect callback + restore session via JWT
   useEffect(() => {
     loadPublicData();

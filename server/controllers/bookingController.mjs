@@ -4,6 +4,7 @@ import { Booking, Service, Barber, Salon, Voucher, Payment, withBarberDateLock }
 import { computeVoucherDiscount } from "./voucherController.mjs";
 import { pushNotification } from "./notificationController.mjs";
 import { sendBookingConfirmationEmail } from "../utils/mailer.mjs";
+import { emitBookingEvent } from "../utils/realtime.mjs";
 import { todayISO, toMinutes, fromMinutes, vnDateTime } from "../utils/date.mjs";
 import { WEEKDAYS } from "../models/_shared.mjs";
 
@@ -282,6 +283,7 @@ export const createBooking = asyncHandler(async (req, res) => {
           booking: created,
           salon,
         }).catch(() => {});
+        emitBookingEvent(created);
         return res.status(201).json({ booking: created });
       }
     }
@@ -372,6 +374,7 @@ export const createBooking = asyncHandler(async (req, res) => {
     booking,
     salon,
   }).catch(() => {});
+  emitBookingEvent(booking);
 
   res.status(201).json({ booking });
 });
@@ -630,5 +633,6 @@ export const checkInBooking = asyncHandler(async (req, res) => {
     type: "booking",
   });
 
+  emitBookingEvent(booking);
   res.json({ booking, alreadyCheckedIn: false });
 });
