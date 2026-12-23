@@ -127,8 +127,19 @@ export function Barbers() {
                 }}
               >
                 <img
-                  src={b.photo}
+                  src={
+                    b.photo ||
+                    "https://images.unsplash.com/photo-1585747860715-2ba37e788b70?w=400&h=480&fit=crop&auto=format"
+                  }
                   alt={`Barber ${b.name}`}
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (!img.dataset.fallback) {
+                      img.dataset.fallback = "1";
+                      img.src =
+                        "https://images.unsplash.com/photo-1585747860715-2ba37e788b70?w=400&h=480&fit=crop&auto=format";
+                    }
+                  }}
                   style={{
                     width: "100%",
                     height: "100%",

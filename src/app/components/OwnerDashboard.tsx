@@ -100,6 +100,7 @@ export function OwnerDashboard() {
     workStart: "08:00",
     workEnd: "20:00",
     dayOff: "Thứ Hai",
+    photo: "",
   });
 
   // Voucher state
@@ -188,6 +189,7 @@ export function OwnerDashboard() {
       workStart: barberForm.workStart,
       workEnd: barberForm.workEnd,
       daysOff: barberForm.dayOff ? [barberForm.dayOff] : [],
+      ...(barberForm.photo ? { photo: barberForm.photo } : {}),
       active: true,
     });
     if (!res.ok) {
@@ -201,6 +203,7 @@ export function OwnerDashboard() {
       workStart: "08:00",
       workEnd: "20:00",
       dayOff: "Thứ Hai",
+      photo: "",
     });
     setAlert({ type: "ok", text: editingBarberId ? "Đã cập nhật thông tin nhân viên!" : "Đã thêm nhân viên và cấu hình ca làm việc!" });
   };
@@ -989,6 +992,58 @@ export function OwnerDashboard() {
                   ))}
                 </select>
               </div>
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600 }}>Ảnh đại diện Barber (CDN)</label>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4 }}>
+                  {barberForm.photo && (
+                    <img
+                      src={barberForm.photo}
+                      alt="Ảnh Barber"
+                      style={{ width: 38, height: 38, objectFit: "cover", borderRadius: 8 }}
+                    />
+                  )}
+                  <input
+                    type="text"
+                    placeholder="Link ảnh hoặc tải lên CDN..."
+                    value={barberForm.photo}
+                    onChange={(e) => setBarberForm({ ...barberForm, photo: e.target.value })}
+                    style={{ flex: 1, padding: "9px 10px", borderRadius: 8, border: "1px solid rgba(31,26,23,0.2)", boxSizing: "border-box" }}
+                  />
+                  <label
+                    style={{
+                      padding: "9px 11px",
+                      borderRadius: 8,
+                      border: "1px solid rgba(200,146,59,0.5)",
+                      backgroundColor: "rgba(200,146,59,0.12)",
+                      color: "#9E6E24",
+                      fontSize: 12,
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    Tải ảnh
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      style={{ display: "none" }}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        try {
+                          const compressed = await compressImageFile(file, 480);
+                          const res = await api.uploadMedia(compressed);
+                          setBarberForm((prev) => ({ ...prev, photo: res.url }));
+                          setAlert({ type: "ok", text: "Đã tải ảnh nhân viên lên CDN!" });
+                        } catch (err: any) {
+                          setAlert({ type: "err", text: err?.message || "Tải ảnh thất bại." });
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
               <button
                 type="submit"
                 style={{
@@ -1014,6 +1069,7 @@ export function OwnerDashboard() {
                       workStart: "08:00",
                       workEnd: "20:00",
                       dayOff: "Thứ Hai",
+                      photo: "",
                     });
                   }}
                   style={{
@@ -1072,6 +1128,7 @@ export function OwnerDashboard() {
                             workStart: b.workStart,
                             workEnd: b.workEnd,
                             dayOff: b.daysOff[0] || "",
+                            photo: b.photo || "",
                           });
                         }}
                         style={{
