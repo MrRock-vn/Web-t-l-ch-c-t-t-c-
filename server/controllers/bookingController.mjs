@@ -261,28 +261,33 @@ export const createBooking = asyncHandler(async (req, res) => {
       });
 
       if (created) {
+        const isVnpay = (paymentMethod || "counter") === "vnpay";
         await Salon.updateOne({ id: salon.id }, { $inc: { booked: 1 } });
         await Promise.all([
           pushNotification({
             userId: salon.ownerId,
-            title: `Lịch hẹn mới ${created.id}`,
-            message: `${customerName} vừa đặt ${created.serviceNames} lúc ${time} ngày ${date} (thợ ${barber.shortName || barber.name}).`,
+            title: isVnpay ? `Đơn chờ VNPay ${created.id}` : `Lịch hẹn mới ${created.id}`,
+            message: `${customerName} vừa đặt ${created.serviceNames} lúc ${time} ngày ${date} (thợ ${barber.shortName || barber.name})${isVnpay ? " — đang chờ thanh toán VNPay." : "."}`,
             type: "booking",
           }),
           pushNotification({
             userId: req.user.id,
-            title: `Đặt lịch thành công (${created.id})`,
-            message: `Lịch hẹn tại ${salon.name} lúc ${time} ngày ${date} đã được ghi nhận.`,
+            title: isVnpay ? `Đang chờ thanh toán VNPay (${created.id})` : `Đặt lịch thành công (${created.id})`,
+            message: isVnpay
+              ? `Đơn đặt lịch tại ${salon.name} lúc ${time} ngày ${date} đã được tạo, vui lòng hoàn tất thanh toán VNPay.`
+              : `Lịch hẹn tại ${salon.name} lúc ${time} ngày ${date} đã được ghi nhận.`,
             type: "booking",
           }),
         ]);
-        // Gửi email vé đặt lịch chạy ngầm (không chặn response)
-        sendBookingConfirmationEmail({
-          toEmail: req.user.email,
-          customerName,
-          booking: created,
-          salon,
-        }).catch(() => {});
+        // Chỉ gửi email xác nhận ngay cho thanh toán tại quầy; đơn VNPay sẽ gửi sau khi thanh toán thành công
+        if (!isVnpay) {
+          sendBookingConfirmationEmail({
+            toEmail: req.user.email,
+            customerName,
+            booking: created,
+            salon,
+          }).catch(() => {});
+        }
         emitBookingEvent(created);
         return res.status(201).json({ booking: created });
       }
@@ -351,29 +356,34 @@ export const createBooking = asyncHandler(async (req, res) => {
     }
   });
 
+  const isVnpay = (paymentMethod || "counter") === "vnpay";
   await Salon.updateOne({ id: salon.id }, { $inc: { booked: 1 } });
   await Promise.all([
     pushNotification({
       userId: salon.ownerId,
-      title: `Lịch hẹn mới ${booking.id}`,
-      message: `${customerName} vừa đặt ${booking.serviceNames} lúc ${time} ngày ${date} (thợ ${chosenBarber.shortName || chosenBarber.name}).`,
+      title: isVnpay ? `Đơn chờ VNPay ${booking.id}` : `Lịch hẹn mới ${booking.id}`,
+      message: `${customerName} vừa đặt ${booking.serviceNames} lúc ${time} ngày ${date} (thợ ${chosenBarber.shortName || chosenBarber.name})${isVnpay ? " — đang chờ thanh toán VNPay." : "."}`,
       type: "booking",
     }),
     pushNotification({
       userId: req.user.id,
-      title: `Đặt lịch thành công (${booking.id})`,
-      message: `Lịch hẹn tại ${salon.name} lúc ${time} ngày ${date} đã được ghi nhận.`,
+      title: isVnpay ? `Đang chờ thanh toán VNPay (${booking.id})` : `Đặt lịch thành công (${booking.id})`,
+      message: isVnpay
+        ? `Đơn đặt lịch tại ${salon.name} lúc ${time} ngày ${date} đã được tạo, vui lòng hoàn tất thanh toán VNPay.`
+        : `Lịch hẹn tại ${salon.name} lúc ${time} ngày ${date} đã được ghi nhận.`,
       type: "booking",
     }),
   ]);
 
-  // Gửi email vé đặt lịch chạy ngầm (không chặn response)
-  sendBookingConfirmationEmail({
-    toEmail: req.user.email,
-    customerName,
-    booking,
-    salon,
-  }).catch(() => {});
+  // Chỉ gửi email xác nhận ngay cho thanh toán tại quầy; đơn VNPay sẽ gửi sau khi thanh toán thành công
+  if (!isVnpay) {
+    sendBookingConfirmationEmail({
+      toEmail: req.user.email,
+      customerName,
+      booking,
+      salon,
+    }).catch(() => {});
+  }
   emitBookingEvent(booking);
 
   res.status(201).json({ booking });

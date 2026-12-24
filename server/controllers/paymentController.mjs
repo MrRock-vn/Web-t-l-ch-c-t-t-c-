@@ -1,13 +1,14 @@
 import crypto from "node:crypto";
 import { asyncHandler } from "../middleware/asyncHandler.mjs";
 import { badRequest, notFound, forbidden, HttpError } from "../utils/HttpError.mjs";
-import { Payment, Booking, Salon, Voucher, withBarberDateLock } from "../models/index.mjs";
+import { Payment, Booking, Salon, User, Voucher, withBarberDateLock } from "../models/index.mjs";
 import { env } from "../config/env.mjs";
 import { vnDateTime, toMinutes } from "../utils/date.mjs";
 import { encryptSensitive, timingSafeHexEqual } from "../utils/crypto.mjs";
 import { safeRedirectPath } from "../middleware/security.mjs";
 import { pushNotification } from "./notificationController.mjs";
 import { emitBookingEvent } from "../utils/realtime.mjs";
+import { sendBookingConfirmationEmail } from "../utils/mailer.mjs";
 
 function requireVnpConfig() {
   if (!env.VNP_TMN_CODE || !env.VNP_HASH_SECRET) {
@@ -250,7 +251,10 @@ async function verifyAndSettleVnpay(rawQuery) {
     }
     await booking.save();
 
-    const salon = await Salon.findOne({ id: booking.salonId });
+    const [salon, customer] = await Promise.all([
+      Salon.findOne({ id: booking.salonId }),
+      User.findOne({ id: booking.customerId }).lean(),
+    ]);
     await Promise.all([
       pushNotification({
         userId: booking.customerId,
@@ -267,6 +271,14 @@ async function verifyAndSettleVnpay(rawQuery) {
           })
         : Promise.resolve(),
     ]);
+    if (customer?.email && salon) {
+      sendBookingConfirmationEmail({
+        toEmail: customer.email,
+        customerName: booking.customerName,
+        booking,
+        salon,
+      }).catch(() => {});
+    }
     emitBookingEvent(booking);
   }
 
