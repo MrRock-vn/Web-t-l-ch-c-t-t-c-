@@ -2,9 +2,20 @@
 
 const TOKEN_KEY = "barber_spa_jwt_token";
 
+/**
+ * Ưu tiên sessionStorage theo từng tab để khi mở song song 2 tab (Quản lý + Khách hàng)
+ * trên cùng một trình duyệt, việc đăng nhập ở tab 2 không ghi đè JWT của tab 1.
+ */
 export function getAuthToken(): string | null {
   try {
-    return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
+    const tabToken = sessionStorage.getItem(TOKEN_KEY);
+    if (tabToken) return tabToken;
+    const sharedToken = localStorage.getItem(TOKEN_KEY);
+    if (sharedToken) {
+      sessionStorage.setItem(TOKEN_KEY, sharedToken);
+      return sharedToken;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -13,11 +24,11 @@ export function getAuthToken(): string | null {
 export function setAuthToken(token: string | null) {
   try {
     if (token) {
+      sessionStorage.setItem(TOKEN_KEY, token);
       localStorage.setItem(TOKEN_KEY, token);
-      sessionStorage.removeItem(TOKEN_KEY);
     } else {
-      localStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(TOKEN_KEY);
     }
   } catch {
     // Ignore storage errors in restricted contexts

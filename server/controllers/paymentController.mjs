@@ -7,6 +7,7 @@ import { vnDateTime, toMinutes } from "../utils/date.mjs";
 import { encryptSensitive, timingSafeHexEqual } from "../utils/crypto.mjs";
 import { safeRedirectPath } from "../middleware/security.mjs";
 import { pushNotification } from "./notificationController.mjs";
+import { emitBookingEvent } from "../utils/realtime.mjs";
 
 function requireVnpConfig() {
   if (!env.VNP_TMN_CODE || !env.VNP_HASH_SECRET) {
@@ -266,6 +267,7 @@ async function verifyAndSettleVnpay(rawQuery) {
           })
         : Promise.resolve(),
     ]);
+    emitBookingEvent(booking);
   }
 
   return {
@@ -400,6 +402,17 @@ export const requestRefund = asyncHandler(async (req, res) => {
     });
   }
 
+  const salon = await Salon.findOne({ id: booking.salonId });
+  if (salon) {
+    await pushNotification({
+      userId: salon.ownerId,
+      title: `Yêu cầu hoàn tiền ${booking.id}`,
+      message: `Khách ${booking.customerName} vừa gửi yêu cầu hoàn tiền ${booking.totalPrice.toLocaleString("vi-VN")}₫ cho lịch ${booking.id}.`,
+      type: "payment",
+    });
+  }
+  emitBookingEvent(booking);
+
   res.json({ booking, payment });
 });
 
@@ -474,5 +487,6 @@ export const approveRefund = asyncHandler(async (req, res) => {
     type: "payment",
   });
 
+  emitBookingEvent(booking);
   res.json({ booking, payment });
 });

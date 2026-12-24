@@ -469,6 +469,7 @@ export const updateBookingStatus = asyncHandler(async (req, res) => {
     type: "booking",
   });
 
+  emitBookingEvent(booking);
   res.json({ booking });
 });
 
@@ -521,6 +522,7 @@ export const cancelBooking = asyncHandler(async (req, res) => {
     });
   }
 
+  emitBookingEvent(booking);
   res.json({ booking });
 });
 
@@ -601,6 +603,7 @@ export const rescheduleBooking = asyncHandler(async (req, res) => {
     type: "booking",
   });
 
+  emitBookingEvent(updated);
   res.json({ booking: updated });
 });
 
